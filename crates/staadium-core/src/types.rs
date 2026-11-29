@@ -1087,3 +1087,194 @@ impl ProfileSpecType {
         }
     }
 }
+
+/// Buckling analysis solver method passed to `Command::perform_buckling_analysis_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum BucklingAnalysisMethod {
+    /// `0` — Iterative buckling solver.
+    Iterative,
+    /// `1` — Eigenvalue buckling solver.
+    Eigen,
+}
+
+impl BucklingAnalysisMethod {
+    /// Converts to the `OpenSTAAD` integer method code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Iterative => 0,
+            Self::Eigen => 1,
+        }
+    }
+}
+
+/// Mode passed to `Command::perform_cable_analysis_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum CableAnalysisMode {
+    /// Basic nonlinear cable analysis (`AdvancedCableAnalysis = 0`).
+    Basic,
+    /// Advanced nonlinear cable analysis (`AdvancedCableAnalysis = 1`).
+    Advanced {
+        /// Whether to use the full Newton-Raphson reformulated stiffness (`REFORM`).
+        reform_stiffness: bool,
+        /// Whether to include the geometric stiffness matrix (`KGEOM`).
+        geometric_matrix: bool,
+    },
+}
+
+/// Design method passed to `Command::perform_direct_analysis`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DirectAnalysisOption {
+    /// `1` — AISC LRFD direct analysis.
+    Lrfd,
+    /// `2` — AISC ASD direct analysis.
+    Asd,
+}
+
+impl DirectAnalysisOption {
+    /// Converts to the `OpenSTAAD` integer option code (`1` or `2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Lrfd => 1,
+            Self::Asd => 2,
+        }
+    }
+}
+
+/// Convergence and stiffness options for `Command::perform_direct_analysis`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DirectAnalysisOptions {
+    /// Tau-b convergence tolerance (`TAUTOL`, default `0.01`).
+    pub tau_tol: f64,
+    /// Displacement/rotation tolerance (`DISPTOL`, default `0.01`).
+    pub disp_tol: f64,
+    /// Maximum direct analysis iterations (`ITERDIRECT`, default `1`).
+    pub max_iterations: i32,
+    /// P-Delta small-delta iterations (`PDiter`, default `15`).
+    pub p_delta_iterations: i32,
+    /// Whether to use `0.8 * Tau-b * EI` (`REDUCEDEI`, default `false`).
+    pub reduced_ei: bool,
+    /// Whether to iterate Tau-b (`TBITER`, default `false`).
+    pub iterate_tau_b: bool,
+}
+
+impl Default for DirectAnalysisOptions {
+    fn default() -> Self {
+        Self {
+            tau_tol: 0.01,
+            disp_tol: 0.01,
+            max_iterations: 1,
+            p_delta_iterations: 15,
+            reduced_ei: false,
+            iterate_tau_b: false,
+        }
+    }
+}
+
+/// Matrix rebuild frequency passed to `Command::perform_nonlinear_analysis_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MatrixRebuildFrequency {
+    /// `0` — Rebuild once per load step.
+    PerLoadStep,
+    /// `1` — Rebuild at every load step and iteration.
+    PerIteration,
+}
+
+impl MatrixRebuildFrequency {
+    /// Converts to the `OpenSTAAD` integer code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::PerLoadStep => 0,
+            Self::PerIteration => 1,
+        }
+    }
+}
+
+/// Monitored global degree of freedom (`1..=6`) for nonlinear displacement-target analysis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum NonlinearTargetDof {
+    /// `1` — Global X translation.
+    GlobalX,
+    /// `2` — Global Y translation.
+    GlobalY,
+    /// `3` — Global Z translation.
+    GlobalZ,
+    /// `4` — Rotation about Global X.
+    MomentX,
+    /// `5` — Rotation about Global Y.
+    MomentY,
+    /// `6` — Rotation about Global Z.
+    MomentZ,
+}
+
+impl NonlinearTargetDof {
+    /// Converts to the `OpenSTAAD` 1-based DOF index (`1..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::GlobalX => 1,
+            Self::GlobalY => 2,
+            Self::GlobalZ => 3,
+            Self::MomentX => 4,
+            Self::MomentY => 5,
+            Self::MomentZ => 6,
+        }
+    }
+}
+
+/// Optional displacement limit target passed to `Command::perform_nonlinear_analysis_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DisplacementTarget {
+    /// Monitored joint ID (`JOINT_TARGET`).
+    pub node: NodeId,
+    /// Monitored global degree of freedom (`1..=6`).
+    pub dof: NonlinearTargetDof,
+    /// Target displacement value in active length units.
+    pub value: f64,
+}
+
+/// Configuration for `Command::perform_nonlinear_analysis_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NonlinearAnalysisOptions {
+    /// Print detail level.
+    pub print_option: PrintOption,
+    /// Arc-length displacement limit (`0.0` disables displacement control).
+    pub arclength: f64,
+    /// Maximum equilibrium iterations per load step.
+    pub max_iterations: i32,
+    /// Convergence tolerance.
+    pub tolerance: f64,
+    /// Number of incremental load steps.
+    pub steps: i32,
+    /// Tangent stiffness rebuild frequency.
+    pub rebuild: MatrixRebuildFrequency,
+    /// Whether to include geometric stiffness in `K`.
+    pub add_geometric_stiffness: bool,
+    /// Optional monitored displacement target.
+    pub disp_limit: Option<DisplacementTarget>,
+}
+
+impl Default for NonlinearAnalysisOptions {
+    fn default() -> Self {
+        Self {
+            print_option: PrintOption::None,
+            arclength: 0.0,
+            max_iterations: 20,
+            tolerance: 0.001,
+            steps: 10,
+            rebuild: MatrixRebuildFrequency::PerLoadStep,
+            add_geometric_stiffness: false,
+            disp_limit: None,
+        }
+    }
+}

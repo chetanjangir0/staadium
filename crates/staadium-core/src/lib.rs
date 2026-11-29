@@ -30,10 +30,12 @@ pub use transport::{
 };
 pub use types::{
     AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, BeamId, BeamIncidence,
-    BeamSectionProperties, BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails,
-    EnvelopeId, EnvelopeType, Force6, ForceUnit, GlobalAxis, GroupType, LengthUnit, LoadCaseId,
-    LoadType, MemberEnd, MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection,
-    NodeDisplacements, NodeId, PlateId, PlateIncidence, Point3, PrintOption, ProfileSpecType,
-    PropertyId, SectionCountry, ShearDirection, SupportId, SupportInfo, SupportReactions,
-    SupportType,
+    BeamSectionProperties, BeamSectionPropertiesDetailed, BucklingAnalysisMethod,
+    CableAnalysisMode, CoordinateSystem, DirectAnalysisOption, DirectAnalysisOptions,
+    DisplacementTarget, EnvelopeDetails, EnvelopeId, EnvelopeType, Force6, ForceUnit, GlobalAxis,
+    GroupType, LengthUnit, LoadCaseId, LoadType, MatrixRebuildFrequency, MemberEnd,
+    MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection, NodeDisplacements,
+    NodeId, NonlinearAnalysisOptions, NonlinearTargetDof, PlateId, PlateIncidence, Point3,
+    PrintOption, ProfileSpecType, PropertyId, SectionCountry, ShearDirection, SupportId,
+    SupportInfo, SupportReactions, SupportType,
 };
