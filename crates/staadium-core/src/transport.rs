@@ -181,6 +181,18 @@ impl ComValue {
         }
     }
 
+    /// Consumes the value as a `Vec<String>`, returning [`Error::TypeMismatch`] otherwise.
+    pub fn into_string_array(self, operation: &'static str) -> Result<Vec<String>> {
+        match self {
+            Self::StringArray(v) => Ok(v),
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "StringArray",
+                actual: other.kind_name().to_string(),
+            }),
+        }
+    }
+
     /// Consumes the value as a [`ComObject`] handle, returning [`Error::TypeMismatch`] otherwise.
     pub fn into_object(self, operation: &'static str) -> Result<Rc<dyn ComObject>> {
         match self {

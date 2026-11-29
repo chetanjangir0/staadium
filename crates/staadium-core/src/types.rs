@@ -768,3 +768,36 @@ pub struct AnalysisStatusReport {
     /// CPU time taken for analysis in seconds.
     pub cpu_time_secs: f64,
 }
+
+/// Entity group category for `GetGroupCount` / `GetGroupNames`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum GroupType {
+    /// `1` — Node groups.
+    Nodes,
+    /// `2` — Member/beam groups.
+    Members,
+    /// `3` — Plate groups.
+    Plates,
+    /// `4` — Solid groups.
+    Solids,
+    /// `5` — Geometry groups (members, plates, and solids).
+    Geometry,
+    /// `6` — Floor groups.
+    Floor,
+}
+
+impl GroupType {
+    /// Converts to the `OpenSTAAD` integer code (`1..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Nodes => 1,
+            Self::Members => 2,
+            Self::Plates => 3,
+            Self::Solids => 4,
+            Self::Geometry => 5,
+            Self::Floor => 6,
+        }
+    }
+}

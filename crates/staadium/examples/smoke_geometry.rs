@@ -42,8 +42,16 @@ fn run() -> Result<()> {
     println!("Beam count        : {}", beam_ids.len());
     for beam in beam_ids.iter().take(5) {
         let inc = geom.beam_nodes(*beam)?;
-        println!("  Beam {beam}: {} -> {}", inc.start, inc.end);
+        let len = geom.beam_length(*beam)?;
+        println!("  Beam {beam}: {} -> {} (L={len:.3})", inc.start, inc.end);
     }
+
+    if let Some(&first_node) = node_ids.first() {
+        let connected = geom.connected_beams(first_node)?;
+        println!("Beams at node {first_node}: {connected:?}");
+    }
+    let member_groups = geom.group_names(staadium::GroupType::Members)?;
+    println!("Member groups ({}): {member_groups:?}", member_groups.len());
 
     println!("Plate count       : {}", geom.plate_count()?);
     println!("Selected nodes    : {}", geom.selected_node_count()?);

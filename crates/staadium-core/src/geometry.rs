@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use crate::error::{Error, Result};
 use crate::helpers::{check_optional_status, query_count, query_presized_i32_list};
-use crate::transport::{ComObject, ComValue, InvokeArg, ScalarOutKind};
-use crate::types::{BeamId, BeamIncidence, NodeId, PlateId, PlateIncidence, Point3};
+use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
+use crate::types::{BeamId, BeamIncidence, GroupType, NodeId, PlateId, PlateIncidence, Point3};
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
 #[derive(Debug, Clone)]
@@ -275,6 +275,181 @@ impl Geometry {
         )?;
         check_optional_status(&res.return_value)
     }
+
+    /// Returns the highest node ID in the model, or `None` if no nodes exist.
+    #[doc(alias = "GetLastNodeNo")]
+    pub fn last_node_no(&self) -> Result<Option<NodeId>> {
+        let res = self.inner.invoke("GetLastNodeNo", &[])?;
+        let id = Error::check_status(res.return_value.as_i32("GetLastNodeNo")?)?;
+        Ok((id > 0).then_some(NodeId(id)))
+    }
+
+    /// Returns the highest beam ID in the model, or `None` if no beams exist.
+    #[doc(alias = "GetLastBeamNo")]
+    pub fn last_beam_no(&self) -> Result<Option<BeamId>> {
+        let res = self.inner.invoke("GetLastBeamNo", &[])?;
+        let id = Error::check_status(res.return_value.as_i32("GetLastBeamNo")?)?;
+        Ok((id > 0).then_some(BeamId(id)))
+    }
+
+    /// Returns the length of `beam` in base length units.
+    #[doc(alias = "GetBeamLength")]
+    pub fn beam_length(&self, beam: impl Into<BeamId>) -> Result<f64> {
+        let res = self.inner.invoke(
+            "GetBeamLength",
+            &[InvokeArg::In(ComValue::I32(beam.into().get()))],
+        )?;
+        let len = res.return_value.as_f64("GetBeamLength")?;
+        if len < 0.0 {
+            return Err(Error::from_openstaad_code(-3001));
+        }
+        Ok(len)
+    }
+
+    /// Returns the Euclidean distance between nodes `a` and `b`.
+    #[doc(alias = "GetNodeDistance")]
+    pub fn node_distance(&self, a: impl Into<NodeId>, b: impl Into<NodeId>) -> Result<f64> {
+        let res = self.inner.invoke(
+            "GetNodeDistance",
+            &[
+                InvokeArg::In(ComValue::I32(a.into().get())),
+                InvokeArg::In(ComValue::I32(b.into().get())),
+            ],
+        )?;
+        let dist = res.return_value.as_f64("GetNodeDistance")?;
+        if dist < 0.0 {
+            return Err(Error::from_openstaad_code(-2001));
+        }
+        Ok(dist)
+    }
+
+    /// Looks up the node ID at exact coordinates `point`, returning `None` if `0`.
+    #[doc(alias = "GetNodeNumber")]
+    pub fn node_number(&self, point: Point3) -> Result<Option<NodeId>> {
+        let res = self.inner.invoke(
+            "GetNodeNumber",
+            &[
+                InvokeArg::In(ComValue::F64(point.x)),
+                InvokeArg::In(ComValue::F64(point.y)),
+                InvokeArg::In(ComValue::F64(point.z)),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("GetNodeNumber")?)?;
+        Ok((id > 0).then_some(NodeId(id)))
+    }
+
+    /// Returns the number of beams connected to `node`.
+    #[doc(alias = "GetNoOfBeamsConnectedAtNode")]
+    pub fn connected_beam_count(&self, node: impl Into<NodeId>) -> Result<usize> {
+        let res = self.inner.invoke(
+            "GetNoOfBeamsConnectedAtNode",
+            &[InvokeArg::In(ComValue::I32(node.into().get()))],
+        )?;
+        let count = Error::check_status(res.return_value.as_i32("GetNoOfBeamsConnectedAtNode")?)?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetNoOfBeamsConnectedAtNode",
+            expected: "non-negative count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the beam IDs connected at `node`.
+    #[doc(alias = "GetBeamsConnectedAtNode")]
+    pub fn connected_beams(&self, node: impl Into<NodeId>) -> Result<Vec<BeamId>> {
+        let node_id = node.into();
+        let count = self.connected_beam_count(node_id)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let res = self.inner.invoke(
+            "GetBeamsConnectedAtNode",
+            &[
+                InvokeArg::In(ComValue::I32(node_id.get())),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetBeamsConnectedAtNode", 1)?;
+        let raw_ids = outs.remove(0).into_i32_array("GetBeamsConnectedAtNode")?;
+        Ok(raw_ids.into_iter().map(BeamId).collect())
+    }
+
+    /// Returns the number of defined groups for `group_type`.
+    #[doc(alias = "GetGroupCount")]
+    pub fn group_count(&self, group_type: GroupType) -> Result<usize> {
+        let res = self.inner.invoke(
+            "GetGroupCount",
+            &[InvokeArg::In(ComValue::I32(group_type.as_code()))],
+        )?;
+        let count = Error::check_status(res.return_value.as_i32("GetGroupCount")?)?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetGroupCount",
+            expected: "non-negative count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the names of all groups for `group_type`.
+    #[doc(alias = "GetGroupNames")]
+    pub fn group_names(&self, group_type: GroupType) -> Result<Vec<String>> {
+        let count = self.group_count(group_type)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let res = self.inner.invoke(
+            "GetGroupNames",
+            &[
+                InvokeArg::In(ComValue::I32(group_type.as_code())),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::String,
+                    len: count,
+                },
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetGroupNames", 1)?;
+        outs.remove(0).into_string_array("GetGroupNames")
+    }
+
+    /// Returns the number of entities belonging to `group_name`.
+    #[doc(alias = "GetGroupEntityCount")]
+    pub fn group_entity_count(&self, group_name: &str) -> Result<usize> {
+        let res = self.inner.invoke(
+            "GetGroupEntityCount",
+            &[InvokeArg::In(ComValue::String(group_name.to_string()))],
+        )?;
+        let count = Error::check_status(res.return_value.as_i32("GetGroupEntityCount")?)?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetGroupEntityCount",
+            expected: "non-negative count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the entity IDs belonging to `group_name`.
+    #[doc(alias = "GetGroupEntities")]
+    pub fn group_entities(&self, group_name: &str) -> Result<Vec<i32>> {
+        let count = self.group_entity_count(group_name)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let res = self.inner.invoke(
+            "GetGroupEntities",
+            &[
+                InvokeArg::In(ComValue::String(group_name.to_string())),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetGroupEntities", 1)?;
+        outs.remove(0).into_i32_array("GetGroupEntities")
+    }
 }
 
 #[cfg(test)]
@@ -490,6 +665,100 @@ mod tests {
         assert!(g.select_multiple_nodes(&[NodeId(1), NodeId(2)])?);
         assert_eq!(g.add_node(Point3::new(1.0, 2.0, 3.0))?, NodeId(26));
         assert_eq!(g.add_beam(1, 26)?, BeamId(26));
+        Ok(())
+    }
+
+    #[test]
+    fn queries_topology_distances_and_groups() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetBeamLength",
+            Ok(InvokeResult {
+                return_value: ComValue::F64(6.5),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetNodeDistance",
+            Ok(InvokeResult {
+                return_value: ComValue::F64(5.0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetNodeNumber",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(4),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetNoOfBeamsConnectedAtNode",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetBeamsConnectedAtNode",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::I32Array(vec![1, 7])],
+            }),
+        )?;
+        geom.push_response(
+            "GetGroupCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![],
+            }),
+        )?;
+        geom.set_handler("GetGroupNames", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::In(ComValue::I32(2)),
+                    InvokeArg::OutArray {
+                        kind: ArrayOutKind::String,
+                        len: 2
+                    }
+                ]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::StringArray(vec![
+                    "_COLUMNS".to_string(),
+                    "_RAFTERS".to_string(),
+                ])],
+            })
+        })?;
+        geom.push_response(
+            "GetGroupEntityCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(3),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetGroupEntities",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::I32Array(vec![1, 3, 5])],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert!((g.beam_length(1)? - 6.5).abs() < f64::EPSILON);
+        assert!((g.node_distance(1, 2)? - 5.0).abs() < f64::EPSILON);
+        assert_eq!(g.node_number(Point3::new(0.0, 0.0, 0.0))?, Some(NodeId(4)));
+        assert_eq!(g.connected_beams(1)?, vec![BeamId(1), BeamId(7)]);
+        assert_eq!(
+            g.group_names(GroupType::Members)?,
+            vec!["_COLUMNS".to_string(), "_RAFTERS".to_string()]
+        );
+        assert_eq!(g.group_entities("_COLUMNS")?, vec![1, 3, 5]);
         Ok(())
     }
 }
