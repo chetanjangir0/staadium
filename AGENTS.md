@@ -223,18 +223,27 @@ Compare the working `GetPrimaryLoadCaseNumbers`, which returns
 ## Proposed fix
 ```python
 # GetEnvelopeIDs
+     EnvelopeIDCount = self._load.GetEnvelopeCount()
++    if EnvelopeIDCount <= 0:
++        return []
+     EnvelopeId_safe_list = make_safe_array_long(EnvelopeIDCount)
+     ...
 -    return retVal
 +    return list(EnvelopeIdList[0])
 ```
 ```python
 # GetLoadListfromLoadEnvelope
+     LoadEnvelopeDetails = self.GetLoadEnvelopeDetails(EnvNo)
++    if LoadEnvelopeDetails[1] <= 0:
++        return []
+     LoadCase_safe_list = make_safe_array_long(LoadEnvelopeDetails[1])
+     ...
 -    if retval <= 0:
 -        return []
 -    return list(retval)
 +    return list(LoadCaseList[0])
 ```
-(The empty-envelope case falls out naturally: `GetLoadEnvelopeDetails` reports
-0 cases, the array is empty, and `list(LoadCaseList[0])` is `[]`.)
+(Guarding `<= 0` before `make_safe_array_long(...)` is critical: when `GetEnvelopeCount()` is `0` or an envelope has `0` cases, returning `[]` up front avoids allocating a 0-length `SAFEARRAY` or invoking the array-filling COM call on an empty range.)
 
 Verified: reading `LoadCaseList[0]` / `EnvelopeIdList[0]` after the call returns
 the correct arrays — the underlying OpenSTAAD COM call is filling them; only the

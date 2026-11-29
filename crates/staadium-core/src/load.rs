@@ -475,6 +475,13 @@ mod tests {
     fn empty_envelope_returns_empty_vec_and_negative_code_errors() -> Result<()> {
         let load_mock = MockObject::new("OSLoad");
         load_mock.push_response(
+            "GetEnvelopeCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
             "GetLoadEnvelopeDetails",
             Ok(InvokeResult {
                 return_value: ComValue::I32(1),
@@ -492,6 +499,7 @@ mod tests {
         let staad = setup_staad_with_load(&load_mock)?;
         let load = staad.load()?;
 
+        assert_eq!(load.envelope_ids()?, Vec::<EnvelopeId>::new());
         assert_eq!(load.envelope_load_cases(2)?, Vec::<LoadCaseId>::new());
         let err = load.load_envelope_details(999);
         assert!(matches!(
