@@ -1901,21 +1901,20 @@ impl Geometry {
                 InvokeArg::In(ComValue::I32(line.divisions)),
             ],
         )?;
-        let index = Error::check_status(res.return_value.as_i32("AddDensityLineToSurface")?)?;
-        usize::try_from(index).map_err(|_| Error::TypeMismatch {
-            operation: "AddDensityLineToSurface",
-            expected: "non-negative density line index",
-            actual: index.to_string(),
-        })
+        status_to_index(
+            &res.return_value,
+            "AddDensityLineToSurface",
+            "non-negative density line index",
+        )
     }
 
-    /// Adds a circular region or opening to parametric `surface`.
+    /// Adds a circular region or opening to parametric `surface`, returning its 0-based index.
     #[doc(alias = "AddCircularRegionToSurface")]
     pub fn add_circular_region_to_surface(
         &self,
         surface: impl Into<ParametricSurfaceId>,
         region: CircularSurfaceRegion,
-    ) -> Result<bool> {
+    ) -> Result<usize> {
         let res = self.inner.invoke(
             "AddCircularRegionToSurface",
             &[
@@ -1929,10 +1928,11 @@ impl Geometry {
                 InvokeArg::In(ComValue::I32(i32::from(region.is_opening))),
             ],
         )?;
-        if let ComValue::I32(code) = res.return_value {
-            Error::check_status(code)?;
-        }
-        res.return_value.as_bool("AddCircularRegionToSurface")
+        status_to_index(
+            &res.return_value,
+            "AddCircularRegionToSurface",
+            "non-negative circular region index",
+        )
     }
 
     /// Adds a polygonal region (`region_data` COM payload) to parametric `surface`.
@@ -1989,15 +1989,34 @@ impl Geometry {
     }
 
     /// Returns full 17-field metadata for parametric `surface`.
+    ///
+    /// Unlike the other 0-based parametric surface APIs in `OpenSTAAD`, the underlying
+    /// `GetParametricSurfaceInfoEx` COM method expects a 1-based surface index; this wrapper
+    /// keeps `surface` uniformly 0-based (matching [`Self::define_parametric_surface`]) by
+    /// translating `surface + 1` before invoking COM.
     #[doc(alias = "GetParametricSurfaceInfoEx")]
     pub fn parametric_surface_info_ex(
         &self,
         surface: impl Into<ParametricSurfaceId>,
     ) -> Result<ParametricSurfaceInfoEx> {
+        let surface_id = surface.into().get();
+        let com_surface_no = if surface_id >= 0 {
+            surface_id
+                .checked_add(1)
+                .ok_or_else(|| Error::InvalidArgument {
+                    parameter: "surface",
+                    reason: "parametric surface ID overflows 1-based COM index".to_string(),
+                })?
+        } else {
+            return Err(Error::InvalidArgument {
+                parameter: "surface",
+                reason: format!("parametric surface ID must be non-negative, got {surface_id}"),
+            });
+        };
         let res = self.inner.invoke(
             "GetParametricSurfaceInfoEx",
             &[
-                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::In(ComValue::I32(com_surface_no)),
                 InvokeArg::OutScalar(ScalarOutKind::String),
                 InvokeArg::OutScalar(ScalarOutKind::I32),
                 InvokeArg::OutScalar(ScalarOutKind::String),
@@ -2017,7 +2036,7 @@ impl Geometry {
                 InvokeArg::OutScalar(ScalarOutKind::I32),
             ],
         )?;
-        check_truthy_status(&res.return_value)?;
+        Error::check_status(res.return_value.as_i32("GetParametricSurfaceInfoEx")?)?;
         let (_, mut outs) = res.into_out_values("GetParametricSurfaceInfoEx", 17)?;
         let name = outs.remove(0).into_string("GetParametricSurfaceInfoEx")?;
         let surface_type =
@@ -2194,6 +2213,19 @@ fn out_usize(value: &ComValue, operation: &'static str) -> Result<usize> {
         operation,
         expected: "non-negative count",
         actual: raw.to_string(),
+    })
+}
+
+fn status_to_index(
+    value: &ComValue,
+    operation: &'static str,
+    expected: &'static str,
+) -> Result<usize> {
+    let index = Error::check_status(value.as_i32(operation)?)?;
+    usize::try_from(index).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected,
+        actual: index.to_string(),
     })
 }
 
@@ -3060,7 +3092,7 @@ mod tests {
         geom.push_response(
             "AddCircularRegionToSurface",
             Ok(InvokeResult {
-                return_value: ComValue::I32(1),
+                return_value: ComValue::I32(0),
                 out_values: vec![],
             }),
         )?;
@@ -3091,16 +3123,19 @@ mod tests {
             )?,
             0
         );
-        assert!(g.add_circular_region_to_surface(
-            sid,
-            CircularSurfaceRegion {
-                center: Point3::new(2.0, 0.0, 2.0),
-                radius: 0.5,
-                divisions: 8,
-                density: 4,
-                is_opening: true,
-            },
-        )?);
+        assert_eq!(
+            g.add_circular_region_to_surface(
+                sid,
+                CircularSurfaceRegion {
+                    center: Point3::new(2.0, 0.0, 2.0),
+                    radius: 0.5,
+                    divisions: 8,
+                    density: 4,
+                    is_opening: true,
+                },
+            )?,
+            0
+        );
         Ok(())
     }
 
@@ -3110,7 +3145,7 @@ mod tests {
         geom.push_response(
             "GetParametricSurfaceInfoEx",
             Ok(InvokeResult {
-                return_value: ComValue::I32(1),
+                return_value: ComValue::I32(0),
                 out_values: vec![
                     ComValue::String("SLAB1".to_string()),
                     ComValue::I32(2),
@@ -3153,15 +3188,30 @@ mod tests {
         let staad = setup_staad_with_geometry(&geom)?;
         let g = staad.geometry()?;
 
-        let info = g.parametric_surface_info_ex(1)?;
+        let info = g.parametric_surface_info_ex(0)?;
         assert_eq!(info.surface_type, ParametricSurfaceType::Slab);
         assert_eq!(info.meshing_method, MeshingMethod::Advanced);
         assert!(info.is_quad);
         assert_eq!(info.circular_openings, 1);
 
-        let mesh = g.parametric_surface_mesh_data(1)?;
+        assert!(matches!(
+            g.parametric_surface_info_ex(-1),
+            Err(Error::InvalidArgument {
+                parameter: "surface",
+                ..
+            })
+        ));
+
+        let mesh = g.parametric_surface_mesh_data(0)?;
         assert_eq!(mesh.nodes, vec![NodeId(10), NodeId(11)]);
         assert_eq!(mesh.elements, vec![PlateId(50)]);
+
+        let calls = geom.calls()?;
+        assert_eq!(calls[0].name, "GetParametricSurfaceInfoEx");
+        assert!(matches!(
+            calls[0].args.as_deref().and_then(|args| args.first()),
+            Some(InvokeArg::In(ComValue::I32(1)))
+        ));
         Ok(())
     }
 }

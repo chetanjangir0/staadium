@@ -130,6 +130,11 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
    `openstaadroot.py` calls `comtypes.client.CoGetObject(filePath, dynamic=True)` when a path is passed. Windows fails with `HRESULT 0x800401e6` (`Bad extension for file`) for `.std` files. Staadium's `open_file(path)` connects/launches `StaadPro.OpenSTAAD` and calls `OpenSTAADFile(path)` instead.
 2. **`AssignSupportToNode` with multi-node arrays vs `AssignSupportToEntityList`:**
    In `STAAD.Pro 25.00.00.539`, `AssignSupportToNode([1, 2], support_id)` (both `VT_ARRAY | VT_I4` and `VT_BYREF | VT_ARRAY | VT_I4`) only assigned the support to Node `1`, whereas `AssignSupportToEntityList(support_id, [1, 2])` assigned both Node `1` and Node `2`.
+3. **`GetParametricSurfaceInfoEx` status check & 1-based index bug (`osgeometry.py`):**
+   - `GetParametricSurfaceInfoEx` returns `0` (`VT_I4`) on success and `-1` on failure. `osgeometry.py` checks `if retval <= 0: raise_os_error_if_error_code(-1)`, causing it to always raise `General OpenSTAAD error (-1)` even when the call succeeds. Staadium uses `Error::check_status` (accepting `0`, rejecting `< 0`).
+   - Unlike the other 0-based parametric surface methods (`DefineParametricSurface`, `AddParametricSurfaceToModel`, `CommitParametricSurfaceMesh`, `GetParametricSurfaceInfo`, `GetParametricSurfaceMeshInfo`, `GetParametricSurfaceMeshData`), OpenSTAAD's `GetParametricSurfaceInfoEx` expects a 1-based surface index (`1` for the first surface `ParametricSurfaceId(0)`). Staadium keeps `ParametricSurfaceId` uniformly 0-based by translating `surface + 1` in `parametric_surface_info_ex`.
+4. **`AddCircularRegionToSurface` returns a 0-based index, not a `bool` (`osgeometry.py`):**
+   `AddCircularRegionToSurface` returns the 0-based integer region/opening index (`0` for the first added region, `1` for the second, `< 0` on error), matching `AddDensityLineToSurface`. `osgeometry.py` returns `bool(retval)`, turning the first added circular region (`0`) into `False`. Staadium's `add_circular_region_to_surface` returns `Result<usize>`.
 
 ---
 
