@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 
 use crate::command::Command;
+use crate::design::Design;
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
 use crate::helpers::{check_com_bool_return, check_optional_status, query_unit_bstr};
@@ -88,6 +89,13 @@ impl Staadium {
     pub fn load(&self) -> Result<Load> {
         let obj = self.root.get_property("Load")?.into_object("Load")?;
         Ok(Load::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Design` sub-object wrapper (`staad.Design`).
+    #[doc(alias = "Design")]
+    pub fn design(&self) -> Result<Design> {
+        let obj = self.root.get_property("Design")?.into_object("Design")?;
+        Ok(Design::new(obj))
     }
 
     /// Returns the `OpenSTAAD` `Output` sub-object wrapper (`staad.Output`).

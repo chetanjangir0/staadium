@@ -1278,3 +1278,151 @@ impl Default for NonlinearAnalysisOptions {
         }
     }
 }
+
+/// Strongly typed design brief reference ID returned by `Design::create_design_brief`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct DesignBriefId(pub i32);
+
+impl DesignBriefId {
+    /// Returns the raw integer design brief reference ID.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for DesignBriefId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<DesignBriefId> for i32 {
+    fn from(value: DesignBriefId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for DesignBriefId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Specification option for steel `GROUP` design commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum GroupOptimizeBy {
+    /// `"0"` — None.
+    None,
+    /// `"1"` — Cross-sectional area (`Ax`).
+    Ax,
+    /// `"2"` — Section modulus about local Y (`Sy`).
+    Sy,
+    /// `"3"` — Section modulus about local Z (`Sz`).
+    Sz,
+}
+
+impl GroupOptimizeBy {
+    /// Returns the `OpenSTAAD` string code expected by `AssignDesignCommand` for `"GROUP"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "0",
+            Self::Ax => "1",
+            Self::Sy => "2",
+            Self::Sz => "3",
+        }
+    }
+}
+
+/// Design command assigned via `Design::assign_design_command`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DesignCommand<'a> {
+    /// `"CHECK CODE"`
+    CheckCode,
+    /// `"FIXED GROUP"`
+    FixedGroup,
+    /// `"GROUP"` with optimization property selection (`"0"`..`"3"`).
+    Group(GroupOptimizeBy),
+    /// `"MEMBER TAKE OFF"`
+    MemberTakeOff,
+    /// `"SELECT"`
+    Select,
+    /// `"SELECT OPTIMIZED"`
+    SelectOptimized,
+    /// `"SELECT WELD"`
+    SelectWeld,
+    /// `"SELECT WELD TRUSS"`
+    SelectWeldTruss,
+    /// `"TAKE OFF"`
+    TakeOff,
+    /// `"DESIGN BEAM"` (concrete)
+    DesignBeam,
+    /// `"DESIGN COLUMN"` (concrete)
+    DesignColumn,
+    /// `"DESIGN SLAB/ELEMENT"` (concrete)
+    DesignSlabElement,
+    /// Custom command string pair `(command_name, command_value)`.
+    Custom {
+        /// Raw `OpenSTAAD` design command name.
+        name: &'a str,
+        /// Raw `OpenSTAAD` command value (use `""` when not applicable).
+        value: &'a str,
+    },
+}
+
+impl<'a> DesignCommand<'a> {
+    /// Returns the `(command_name, command_value)` string pair passed to `AssignDesignCommand`.
+    #[must_use]
+    pub const fn as_parts(self) -> (&'a str, &'a str) {
+        match self {
+            Self::CheckCode => ("CHECK CODE", ""),
+            Self::FixedGroup => ("FIXED GROUP", ""),
+            Self::Group(opt) => ("GROUP", opt.as_str()),
+            Self::MemberTakeOff => ("MEMBER TAKE OFF", ""),
+            Self::Select => ("SELECT", ""),
+            Self::SelectOptimized => ("SELECT OPTIMIZED", ""),
+            Self::SelectWeld => ("SELECT WELD", ""),
+            Self::SelectWeldTruss => ("SELECT WELD TRUSS", ""),
+            Self::TakeOff => ("TAKE OFF", ""),
+            Self::DesignBeam => ("DESIGN BEAM", ""),
+            Self::DesignColumn => ("DESIGN COLUMN", ""),
+            Self::DesignSlabElement => ("DESIGN SLAB/ELEMENT", ""),
+            Self::Custom { name, value } => (name, value),
+        }
+    }
+}
+
+/// Scalar value reported for a member design parameter (`value` or `default`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DesignParameterValue {
+    /// String value.
+    Text(String),
+    /// 32-bit integer value.
+    Integer(i32),
+    /// Floating-point value.
+    Float(f64),
+    /// Boolean flag value.
+    Bool(bool),
+}
+
+/// One design parameter entry returned by `Design::member_design_parameters`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberDesignParameter {
+    /// Parameter keyword reported by `StaadPro.MembSteelDgnParams` (e.g. `"FYLD"`).
+    pub name: String,
+    /// Assigned value for the member, if present.
+    pub value: Option<DesignParameterValue>,
+    /// Active unit string, if provided.
+    pub unit: Option<String>,
+    /// Human-readable description, if provided.
+    pub description: Option<String>,
+    /// Code default value, if provided.
+    pub default: Option<DesignParameterValue>,
+}

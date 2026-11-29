@@ -5,6 +5,7 @@
 
 pub mod client;
 pub mod command;
+pub mod design;
 pub mod error;
 pub mod geometry;
 mod helpers;
@@ -19,6 +20,7 @@ pub mod types;
 
 pub use client::Staadium;
 pub use command::Command;
+pub use design::Design;
 pub use error::{Error, OpenStaadErrorKind, Result};
 pub use geometry::Geometry;
 pub use load::Load;
@@ -31,9 +33,10 @@ pub use transport::{
 pub use types::{
     AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, BeamId, BeamIncidence,
     BeamSectionProperties, BeamSectionPropertiesDetailed, BucklingAnalysisMethod,
-    CableAnalysisMode, CoordinateSystem, DirectAnalysisOption, DirectAnalysisOptions,
-    DisplacementTarget, EnvelopeDetails, EnvelopeId, EnvelopeType, Force6, ForceUnit, GlobalAxis,
-    GroupType, LengthUnit, LoadCaseId, LoadType, MatrixRebuildFrequency, MemberEnd,
+    CableAnalysisMode, CoordinateSystem, DesignBriefId, DesignCommand, DesignParameterValue,
+    DirectAnalysisOption, DirectAnalysisOptions, DisplacementTarget, EnvelopeDetails, EnvelopeId,
+    EnvelopeType, Force6, ForceUnit, GlobalAxis, GroupOptimizeBy, GroupType, LengthUnit,
+    LoadCaseId, LoadType, MatrixRebuildFrequency, MemberDesignParameter, MemberEnd,
     MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection, NodeDisplacements,
     NodeId, NonlinearAnalysisOptions, NonlinearTargetDof, PlateId, PlateIncidence, Point3,
     PrintOption, ProfileSpecType, PropertyId, SectionCountry, ShearDirection, SupportId,
