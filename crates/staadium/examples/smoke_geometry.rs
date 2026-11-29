@@ -27,6 +27,8 @@ fn run() -> Result<()> {
     println!("Active file       : {file}");
     println!("Model folder      : {folder}");
     println!("Base unit         : {unit:?}");
+    println!("Is analyzing      : {}", staad.is_analyzing()?);
+    println!("Analysis status   : {:?}", staad.analysis_status(None)?);
 
     let geom = staad.geometry()?;
     let node_ids = geom.node_ids()?;
@@ -42,6 +44,10 @@ fn run() -> Result<()> {
         let inc = geom.beam_nodes(*beam)?;
         println!("  Beam {beam}: {} -> {}", inc.start, inc.end);
     }
+
+    println!("Plate count       : {}", geom.plate_count()?);
+    println!("Selected nodes    : {}", geom.selected_node_count()?);
+    println!("Selected beams    : {}", geom.selected_beam_count()?);
 
     Ok(())
 }

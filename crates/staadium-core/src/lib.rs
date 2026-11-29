@@ -27,9 +27,9 @@ pub use transport::{
     ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, InvokeResult, ScalarOutKind,
 };
 pub use types::{
-    AppVersion, BaseUnit, BeamId, BeamIncidence, BeamSectionProperties,
-    BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails, EnvelopeId, EnvelopeType,
-    Force6, ForceUnit, LengthUnit, LoadCaseId, LoadType, MemberEnd, MemberEndForces, MinMaxExtrema,
-    MomentDirection, NodeDisplacements, NodeId, Point3, ShearDirection, SupportInfo,
-    SupportReactions, SupportType,
+    AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, BeamId, BeamIncidence,
+    BeamSectionProperties, BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails,
+    EnvelopeId, EnvelopeType, Force6, ForceUnit, LengthUnit, LoadCaseId, LoadType, MemberEnd,
+    MemberEndForces, MinMaxExtrema, MomentDirection, NodeDisplacements, NodeId, PlateId,
+    PlateIncidence, Point3, ShearDirection, SupportInfo, SupportReactions, SupportType,
 };

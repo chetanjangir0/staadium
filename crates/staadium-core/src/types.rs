@@ -665,3 +665,106 @@ pub struct SupportInfo {
     /// 6-DOF spring stiffness values `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
     pub springs: [f64; 6],
 }
+
+/// Strongly typed plate finite-element identifier in a STAAD model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct PlateId(pub i32);
+
+impl PlateId {
+    /// Returns the raw integer plate number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for PlateId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<PlateId> for i32 {
+    fn from(value: PlateId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for PlateId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Corner node connectivity for a 3-node or 4-node STAAD plate element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateIncidence {
+    /// Corner node A.
+    pub a: NodeId,
+    /// Corner node B.
+    pub b: NodeId,
+    /// Corner node C.
+    pub c: NodeId,
+    /// Optional fourth corner node D (`None` for triangular plates).
+    pub d: Option<NodeId>,
+}
+
+/// Analysis execution status returned by `GetAnalysisStatus` and `AnalyzeEx`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum AnalysisStatus {
+    /// `-2` — Invalid model path.
+    InvalidModelPath,
+    /// `-1` — Analysis terminated.
+    Terminated,
+    /// `0` — General analysis error.
+    GeneralError,
+    /// `1` — Analysis is currently in progress.
+    InProgress,
+    /// `2` — Analysis completed without errors or warnings.
+    Completed,
+    /// `3` — Analysis completed with warnings (no errors).
+    CompletedWithWarnings,
+    /// `4` — Analysis completed with errors.
+    CompletedWithErrors,
+    /// `5` — Analysis has not been performed.
+    NotPerformed,
+    /// Any unrecognized status code.
+    Unknown(i32),
+}
+
+impl AnalysisStatus {
+    /// Maps a raw `OpenSTAAD` analysis status integer to [`AnalysisStatus`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            -2 => Self::InvalidModelPath,
+            -1 => Self::Terminated,
+            0 => Self::GeneralError,
+            1 => Self::InProgress,
+            2 => Self::Completed,
+            3 => Self::CompletedWithWarnings,
+            4 => Self::CompletedWithErrors,
+            5 => Self::NotPerformed,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Detailed analysis summary returned by `GetAnalysisStatus`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AnalysisStatusReport {
+    /// Overall analysis status code.
+    pub status: AnalysisStatus,
+    /// Number of warnings generated during analysis.
+    pub warnings: i32,
+    /// Number of errors generated during analysis.
+    pub errors: i32,
+    /// CPU time taken for analysis in seconds.
+    pub cpu_time_secs: f64,
+}

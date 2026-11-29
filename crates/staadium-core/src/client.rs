@@ -5,13 +5,15 @@ use std::rc::Rc;
 
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
-use crate::helpers::query_unit_bstr;
+use crate::helpers::{check_optional_status, query_unit_bstr};
 use crate::load::Load;
 use crate::output::Output;
 use crate::property::Property;
 use crate::support::Support;
 use crate::transport::{ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
-use crate::types::{AppVersion, BaseUnit, ForceUnit, LengthUnit};
+use crate::types::{
+    AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, ForceUnit, LengthUnit,
+};
 
 /// Synchronous, thread-pinned (`!Send` / `!Sync`) handle to an `OpenSTAAD` session.
 #[derive(Debug)]
@@ -114,6 +116,95 @@ impl Staadium {
     pub fn input_unit_for_length(&self) -> Result<LengthUnit> {
         let symbol = query_unit_bstr(&*self.root, "GetInputUnitForLength")?;
         Ok(LengthUnit::from_symbol(&symbol))
+    }
+
+    /// Saves the currently open `.std` model (`silent = true` suppresses UI prompts).
+    #[doc(alias = "SaveModel")]
+    pub fn save_model(&self, silent: bool) -> Result<()> {
+        let res = self.root.invoke(
+            "SaveModel",
+            &[InvokeArg::In(ComValue::I32(i32::from(silent)))],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Pushes pending structural changes to the `STAAD.Pro` UI/model engine.
+    #[doc(alias = "UpdateStructure")]
+    pub fn update_structure(&self) -> Result<()> {
+        let res = self.root.invoke("UpdateStructure", &[])?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Enables or disables silent mode (`SetSilentMode`) in `STAAD.Pro`.
+    #[doc(alias = "SetSilentMode")]
+    pub fn set_silent_mode(&self, silent: bool) -> Result<()> {
+        let res = self.root.invoke(
+            "SetSilentMode",
+            &[InvokeArg::In(ComValue::I32(i32::from(silent)))],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns `true` if `STAAD.Pro` is currently running an analysis.
+    #[doc(alias = "IsAnalyzing")]
+    pub fn is_analyzing(&self) -> Result<bool> {
+        let res = self.root.invoke("IsAnalyzing", &[])?;
+        res.return_value.as_bool("IsAnalyzing")
+    }
+
+    /// Runs analysis on the active `.std` model using default UI options.
+    #[doc(alias = "Analyze")]
+    pub fn analyze(&self) -> Result<()> {
+        let res = self.root.invoke("Analyze", &[])?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Runs analysis with extended `silent`, `hidden`, and `wait` options.
+    #[doc(alias = "AnalyzeEx")]
+    pub fn analyze_ex(&self, silent: bool, hidden: bool, wait: bool) -> Result<AnalysisStatus> {
+        let res = self.root.invoke(
+            "AnalyzeEx",
+            &[
+                InvokeArg::In(ComValue::I32(i32::from(silent))),
+                InvokeArg::In(ComValue::I32(i32::from(hidden))),
+                InvokeArg::In(ComValue::I32(i32::from(wait))),
+            ],
+        )?;
+        let code = res.return_value.as_i32("AnalyzeEx")?;
+        if code < -2 {
+            return Err(Error::from_openstaad_code(code));
+        }
+        Ok(AnalysisStatus::from_code(code))
+    }
+
+    /// Returns the analysis status, warning/error counts, and CPU time for `model_path`
+    /// (or the currently active `.std` model when `model_path` is `None`).
+    #[doc(alias = "GetAnalysisStatus")]
+    pub fn analysis_status(&self, model_path: Option<&str>) -> Result<AnalysisStatusReport> {
+        let path = match model_path {
+            Some(p) => p.to_string(),
+            None => self.staad_file(true)?,
+        };
+        let res = self.root.invoke(
+            "GetAnalysisStatus",
+            &[
+                InvokeArg::In(ComValue::String(path)),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+            ],
+        )?;
+        let code = res.return_value.as_i32("GetAnalysisStatus")?;
+        if code < -2 {
+            return Err(Error::from_openstaad_code(code));
+        }
+        let (_, outs) = res.into_out_values("GetAnalysisStatus", 3)?;
+        Ok(AnalysisStatusReport {
+            status: AnalysisStatus::from_code(code),
+            warnings: outs[0].as_i32("GetAnalysisStatus")?,
+            errors: outs[1].as_i32("GetAnalysisStatus")?,
+            cpu_time_secs: outs[2].as_f64("GetAnalysisStatus")?,
+        })
     }
 
     /// Opens the specified `.std` file in the connected `STAAD.Pro` session.
@@ -277,6 +368,55 @@ mod tests {
             })
         ));
         assert_eq!(transport.opened_files()?, Vec::<String>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn queries_analysis_status_and_runs_lifecycle_calls() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "GetSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String(r"C:\Models\frame.std".to_string())],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisStatus",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![ComValue::I32(1), ComValue::I32(0), ComValue::F64(1.75)],
+            }),
+        )?;
+        root.push_response(
+            "IsAnalyzing",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(false),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "AnalyzeEx",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(3),
+                out_values: vec![],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(root);
+        let staad = Staadium::connect_with(&transport)?;
+
+        let report = staad.analysis_status(None)?;
+        assert_eq!(report.status, AnalysisStatus::Completed);
+        assert_eq!(report.warnings, 1);
+        assert_eq!(report.errors, 0);
+        assert!((report.cpu_time_secs - 1.75).abs() < f64::EPSILON);
+
+        assert!(!staad.is_analyzing()?);
+        assert_eq!(
+            staad.analyze_ex(true, false, true)?,
+            AnalysisStatus::CompletedWithWarnings
+        );
         Ok(())
     }
 }
