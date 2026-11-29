@@ -1,7 +1,13 @@
-//! Read-only `OpenSTAAD` `Load` automation wrapper.
+//! `OpenSTAAD` `Load` automation wrapper.
 //!
-//! Fixes upstream `openstaadpy` bugs in `GetEnvelopeIDs` and
-//! `GetLoadListfromLoadEnvelope` (see `UPSTREAM_BUGS.md`).
+//! Fixes upstream `openstaadpy` bugs documented in `UPSTREAM_BUGS.md`.
+
+mod cases;
+mod element_floor;
+mod envelopes_queries;
+mod nodal_member;
+mod response_spectrum;
+mod wind_seismic;
 
 use std::rc::Rc;
 
@@ -12,7 +18,7 @@ use crate::helpers::{
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
     BeamId, EnvelopeDetails, EnvelopeId, EnvelopeType, Force6, GlobalAxis, LoadCaseId, LoadType,
-    MemberLoadDirection, NodeId,
+    MemberLoadDirection, NodeId, PlateId,
 };
 
 /// Wrapper around `OpenSTAAD`'s `Load` COM sub-object (`staad.Load`).
@@ -291,26 +297,28 @@ impl Load {
         kind: EnvelopeType,
         load_cases: &[LoadCaseId],
     ) -> Result<()> {
-        let raw_cases: Vec<i32> = load_cases.iter().map(|c| c.get()).collect();
-        let kind_code = match kind {
-            EnvelopeType::None => 0,
-            EnvelopeType::Stress => 1,
-            EnvelopeType::Serviceability => 2,
-            EnvelopeType::Column => 3,
-            EnvelopeType::Connection => 4,
-            EnvelopeType::Strength => 5,
-            EnvelopeType::Temporary => 6,
-            EnvelopeType::Unknown(code) => code,
-        };
+        let raw_cases = Self::raw_load_case_ids(load_cases);
         let res = self.inner.invoke(
             "CreateLoadEnvelop",
             &[
                 InvokeArg::In(ComValue::I32(envelope.into().get())),
-                InvokeArg::In(ComValue::I32(kind_code)),
+                InvokeArg::In(ComValue::I32(kind.as_code())),
                 InvokeArg::In(ComValue::I32Array(raw_cases)),
             ],
         )?;
         check_truthy_status(&res.return_value)
+    }
+
+    pub(super) fn raw_node_ids(nodes: &[NodeId]) -> Vec<i32> {
+        nodes.iter().map(|n| n.get()).collect()
+    }
+
+    pub(super) fn raw_beam_ids(beams: &[BeamId]) -> Vec<i32> {
+        beams.iter().map(|b| b.get()).collect()
+    }
+
+    pub(super) fn raw_plate_ids(plates: &[PlateId]) -> Vec<i32> {
+        plates.iter().map(|p| p.get()).collect()
     }
 }
 

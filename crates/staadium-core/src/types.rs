@@ -219,6 +219,21 @@ pub enum EnvelopeType {
 }
 
 impl EnvelopeType {
+    /// Converts to the `OpenSTAAD` integer envelope type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::Stress => 1,
+            Self::Serviceability => 2,
+            Self::Column => 3,
+            Self::Connection => 4,
+            Self::Strength => 5,
+            Self::Temporary => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+
     /// Maps a raw `OpenSTAAD` integer envelope type code to [`EnvelopeType`].
     #[must_use]
     pub const fn from_code(code: i32) -> Self {
@@ -303,6 +318,38 @@ pub enum LoadType {
 }
 
 impl LoadType {
+    /// Converts to the `OpenSTAAD` integer primary load type code (`0..=23`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Dead => 0,
+            Self::Live => 1,
+            Self::RoofLive => 2,
+            Self::Wind => 3,
+            Self::SeismicH => 4,
+            Self::SeismicV => 5,
+            Self::Snow => 6,
+            Self::Fluids => 7,
+            Self::Soil => 8,
+            Self::Rain => 9,
+            Self::Ponding => 10,
+            Self::Dust => 11,
+            Self::Traffic => 12,
+            Self::Temperature => 13,
+            Self::Imperfection => 14,
+            Self::Accidental => 15,
+            Self::Flood => 16,
+            Self::Ice => 17,
+            Self::WindIce => 18,
+            Self::CraneHook => 19,
+            Self::Mass => 20,
+            Self::Gravity => 21,
+            Self::Push => 22,
+            Self::None => 23,
+            Self::Unknown(code) => code,
+        }
+    }
+
     /// Maps a raw `OpenSTAAD` integer load type code to [`LoadType`].
     #[must_use]
     pub const fn from_code(code: i32) -> Self {
@@ -1103,6 +1150,26 @@ impl MemberLoadDirection {
             Self::ProjectedX => 7,
             Self::ProjectedY => 8,
             Self::ProjectedZ => 9,
+        }
+    }
+
+    /// Maps a raw `OpenSTAAD` integer direction code (`1..=9`) to [`MemberLoadDirection`].
+    pub fn try_from_code(code: i32, operation: &'static str) -> crate::error::Result<Self> {
+        match code {
+            1 => Ok(Self::LocalX),
+            2 => Ok(Self::LocalY),
+            3 => Ok(Self::LocalZ),
+            4 => Ok(Self::GlobalX),
+            5 => Ok(Self::GlobalY),
+            6 => Ok(Self::GlobalZ),
+            7 => Ok(Self::ProjectedX),
+            8 => Ok(Self::ProjectedY),
+            9 => Ok(Self::ProjectedZ),
+            other => Err(crate::error::Error::TypeMismatch {
+                operation,
+                expected: "member load direction code 1..=9",
+                actual: other.to_string(),
+            }),
         }
     }
 }
@@ -2049,4 +2116,1472 @@ pub struct ParametricSurfaceMeshData {
     pub nodes: Vec<NodeId>,
     /// Generated plate element IDs.
     pub elements: Vec<PlateId>,
+}
+
+/// Load list classification passed to `Load::create_load_list`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum LoadListType {
+    /// `0` — Standard load list.
+    LoadList,
+    /// `1` — Load envelope list.
+    LoadEnvelopeList,
+    /// Any unrecognized load list type code.
+    Unknown(i32),
+}
+
+impl LoadListType {
+    /// Converts to the `OpenSTAAD` integer list type code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::LoadList => 0,
+            Self::LoadEnvelopeList => 1,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Allowable Stress Design (ASD) strength attribute passed to `Load::set_asd_load_attribute`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum AsdStrengthType {
+    /// `0` — `STRENGTH_TYPE_NONE`.
+    None,
+    /// `1` — `NORMAL_ASD_WORKING_STRESS_FORCES_WITHOUT_P_DELTA`.
+    NormalWorkingStressWithoutPDelta,
+    /// `2` — `NORMAL_ASD_WORKING_STRESS_FORCES_WITH_P_DELTA`.
+    NormalWorkingStressWithPDelta,
+    /// `3` — `STRENGTH_TYPE_OF_FORCES_WITHOUT_P_DELTA`.
+    StrengthWithoutPDelta,
+    /// `4` — `STRENGTH_TYPE_OF_FORCES_WITH_P_DELTA`.
+    StrengthWithPDelta,
+    /// `5` — `COLUMN_ONLY_STRENGTH_TYPE_OF_FORCES_WITHOUT_P_DELTA`.
+    ColumnOnlyWithoutPDelta,
+    /// `6` — `COLUMN_ONLY_STRENGTH_TYPE_OF_FORCES_WITH_P_DELTA`.
+    ColumnOnlyWithPDelta,
+    /// Any unrecognized strength type code.
+    Unknown(i32),
+}
+
+impl AsdStrengthType {
+    /// Converts to the `OpenSTAAD` integer strength type code (`0..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::NormalWorkingStressWithoutPDelta => 1,
+            Self::NormalWorkingStressWithPDelta => 2,
+            Self::StrengthWithoutPDelta => 3,
+            Self::StrengthWithPDelta => 4,
+            Self::ColumnOnlyWithoutPDelta => 5,
+            Self::ColumnOnlyWithPDelta => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// A load case and multiplication factor pair used in combinations, repeat loads, and reference loads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LoadFactorPair {
+    /// Referenced load case ID.
+    pub load_case: LoadCaseId,
+    /// Multiplication factor applied to `load_case`.
+    pub factor: f64,
+}
+
+impl LoadFactorPair {
+    /// Creates a new `(load_case, factor)` pair.
+    #[must_use]
+    pub fn new(load_case: impl Into<LoadCaseId>, factor: f64) -> Self {
+        Self {
+            load_case: load_case.into(),
+            factor,
+        }
+    }
+}
+
+/// Load cases and multiplication factors returned by `Load::combination_load_factors`.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CombinationLoadFactors {
+    /// Individual load case and factor entries in the combination.
+    pub pairs: Vec<LoadFactorPair>,
+    /// Overall SRSS multiplication factor (trailing element returned by `OpenSTAAD` for SRSS combinations).
+    pub srss_factor: Option<f64>,
+}
+
+/// Signed axis selection for notional load directions in [`AutoRepeatNotionalOptions`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum NotionalAxisOption {
+    /// Do not generate notional loads along this axis.
+    #[default]
+    None,
+    /// Generate notional load along `+` axis only.
+    Positive,
+    /// Generate notional load along `-` axis only.
+    Negative,
+    /// Generate notional loads along both `+` and `-` axis directions.
+    Both,
+}
+
+impl NotionalAxisOption {
+    /// Returns `(include_positive, include_negative)` boolean flags for COM.
+    #[must_use]
+    pub const fn as_flags(self) -> (bool, bool) {
+        match self {
+            Self::None => (false, false),
+            Self::Positive => (true, false),
+            Self::Negative => (false, true),
+            Self::Both => (true, true),
+        }
+    }
+}
+
+/// Notional load generation options for [`AutoCombinationRepeatSpec`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AutoRepeatNotionalOptions {
+    /// Notional load factor.
+    pub factor: f64,
+    /// Floor count when applying GB 50017 notional load factors (`None` disables GB 50017 mode).
+    pub gb50017_floor_count: Option<i32>,
+    /// Notional load directions along global X (`+X` / `-X`).
+    pub x: NotionalAxisOption,
+    /// Notional load directions along global Z (`+Z` / `-Z`).
+    pub z: NotionalAxisOption,
+}
+
+/// Configuration for `Load::add_auto_combination_repeat`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AutoCombinationRepeatSpec {
+    /// Load combination code name (from `Codes.ini`).
+    pub code: String,
+    /// Load combination category name (from the code's rule `.ini`).
+    pub category: String,
+    /// Load case IDs to include (empty considers all load cases in the model).
+    pub load_cases: Vec<LoadCaseId>,
+    /// Starting load case ID for generated repeat load cases.
+    pub start_load_case: LoadCaseId,
+    /// Number of generated repeat load cases (`varGeneratedLCS`).
+    pub generated_count: i32,
+    /// Whether to include reference loads.
+    pub include_reference: bool,
+    /// Optional notional load generation settings (`None` disables notional loads).
+    pub notional: Option<AutoRepeatNotionalOptions>,
+}
+
+/// Classification of an individual load item returned by `GetLoadItemType` / `GetLoadTypeCount`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum LoadItemKind {
+    /// `3110` — Nodal load (node).
+    NodalLoad,
+    /// `3120` — Nodal load (inclined).
+    NodalInclinedLoad,
+    /// `3210` — Uniform force on member.
+    UniformForce,
+    /// `3220` — Uniform moment on member.
+    UniformMoment,
+    /// `3230` — Concentrated force on member.
+    ConcentratedForce,
+    /// `3240` — Concentrated moment on member.
+    ConcentratedMoment,
+    /// `3250` — Linearly varying member load.
+    LinearVarying,
+    /// `3260` — Trapezoidal member load.
+    Trapezoidal,
+    /// `3261` — Hydrostatic member load.
+    Hydrostatic,
+    /// `3275` — Uniform force on physical member.
+    PhysicalUniformForce,
+    /// `3280` — Uniform moment on physical member.
+    PhysicalUniformMoment,
+    /// `3285` — Concentrated force on physical member.
+    PhysicalConcentratedForce,
+    /// `3290` — Concentrated moment on physical member.
+    PhysicalConcentratedMoment,
+    /// `3295` — Trapezoidal load on physical member.
+    PhysicalTrapezoidal,
+    /// `3310` — Full plate pressure load.
+    PlatePressure,
+    /// `3311` — Concentrated load on plate.
+    PlateConcentratedLoad,
+    /// `3312` — Partial plate pressure load (or region node load).
+    PartialPlatePressure,
+    /// `3320` — Trapezoidal plate load.
+    PlateTrapezoidal,
+    /// `3322` — Solid element load.
+    SolidLoad,
+    /// `3410` — Area load.
+    AreaLoad,
+    /// `3510` — Floor load (Y range).
+    FloorLoadYRange,
+    /// `3511` — Floor load (X range).
+    FloorLoadXRange,
+    /// `3520` — Floor load (Z range).
+    FloorLoadZRange,
+    /// `3530` — Floor load group.
+    FloorLoadGroup,
+    /// `3551` — One-way floor load (X range).
+    OneWayFloorLoadXRange,
+    /// `3552` — One-way floor load (Y range).
+    OneWayFloorLoadYRange,
+    /// `3553` — One-way floor load (Z range).
+    OneWayFloorLoadZRange,
+    /// `3554` — One-way floor load group.
+    OneWayFloorLoadGroup,
+    /// `3620` — Pre/post-stress load.
+    PrePostStress,
+    /// `3710` — Temperature load.
+    Temperature,
+    /// `3720` — Strain load.
+    Strain,
+    /// `3721` — Strain rate load.
+    StrainRate,
+    /// `3810` — Fixed-end load.
+    FixedEnd,
+    /// `3910` — Support displacement nodal load.
+    SupportDisplacement,
+    /// `4000` — Self-weight.
+    SelfWeight,
+    /// `4100` — Response spectrum load.
+    SpectrumLoad,
+    /// `4101` — Response spectrum data.
+    SpectrumData,
+    /// `4200` — Repeat load.
+    RepeatLoad,
+    /// `4201` — Repeat load data.
+    RepeatLoadData,
+    /// `4220` — Reference load.
+    ReferenceLoad,
+    /// `4222` — Notional load.
+    NotionalLoad,
+    /// `4223` — Notional load data.
+    NotionalLoadData,
+    /// `4400` — UBC seismic load.
+    UbcLoad,
+    /// `4405` — IBC seismic load.
+    IbcLoad,
+    /// `4410` — IS 1893 seismic load.
+    Is1893Load,
+    /// `4500` — AIJ seismic load.
+    AijLoad,
+    /// `4510` — Colombian NSR-98 seismic load.
+    ColombianLoad,
+    /// `4520` — CFE seismic load.
+    CfeLoad,
+    /// `4530` — RPA seismic load.
+    RpaLoad,
+    /// `4540` — NTC seismic load.
+    NtcLoad,
+    /// `4550` — NRC seismic load.
+    NrcLoad,
+    /// `4560` — NRC 2005 seismic load.
+    NrcLoad2005,
+    /// `4561` — NRC 2010 seismic load.
+    NrcLoad2010,
+    /// `4570` — Turkish seismic load.
+    TurkishLoad,
+    /// `4575` — GB 50011 seismic load.
+    Gb50011Load,
+    /// `4576` — Colombian NSR-2010 seismic load.
+    Colombian2010Load,
+    /// `4600` — Wind load.
+    WindLoad,
+    /// `4610` — Dynamic wind load.
+    WindLoadDynamic,
+    /// `4650` — Snow load.
+    SnowLoad,
+    /// `4651` — Snow load data.
+    SnowLoadData,
+    /// `4700` — Calculate natural frequency.
+    CalculateNaturalFrequency,
+    /// `4701` — Calculate Rayleigh frequency.
+    CalculateRayleighFrequency,
+    /// `4710` — Modal calculation requested.
+    ModalCalculationRequested,
+    /// `4820` — Time history load.
+    TimeHistoryLoad,
+    /// Any unrecognized `OpenSTAAD` load item code.
+    Unknown(i32),
+}
+
+impl LoadItemKind {
+    /// Converts to the `OpenSTAAD` integer load item type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::NodalLoad => 3110,
+            Self::NodalInclinedLoad => 3120,
+            Self::UniformForce => 3210,
+            Self::UniformMoment => 3220,
+            Self::ConcentratedForce => 3230,
+            Self::ConcentratedMoment => 3240,
+            Self::LinearVarying => 3250,
+            Self::Trapezoidal => 3260,
+            Self::Hydrostatic => 3261,
+            Self::PhysicalUniformForce => 3275,
+            Self::PhysicalUniformMoment => 3280,
+            Self::PhysicalConcentratedForce => 3285,
+            Self::PhysicalConcentratedMoment => 3290,
+            Self::PhysicalTrapezoidal => 3295,
+            Self::PlatePressure => 3310,
+            Self::PlateConcentratedLoad => 3311,
+            Self::PartialPlatePressure => 3312,
+            Self::PlateTrapezoidal => 3320,
+            Self::SolidLoad => 3322,
+            Self::AreaLoad => 3410,
+            Self::FloorLoadYRange => 3510,
+            Self::FloorLoadXRange => 3511,
+            Self::FloorLoadZRange => 3520,
+            Self::FloorLoadGroup => 3530,
+            Self::OneWayFloorLoadXRange => 3551,
+            Self::OneWayFloorLoadYRange => 3552,
+            Self::OneWayFloorLoadZRange => 3553,
+            Self::OneWayFloorLoadGroup => 3554,
+            Self::PrePostStress => 3620,
+            Self::Temperature => 3710,
+            Self::Strain => 3720,
+            Self::StrainRate => 3721,
+            Self::FixedEnd => 3810,
+            Self::SupportDisplacement => 3910,
+            Self::SelfWeight => 4000,
+            Self::SpectrumLoad => 4100,
+            Self::SpectrumData => 4101,
+            Self::RepeatLoad => 4200,
+            Self::RepeatLoadData => 4201,
+            Self::ReferenceLoad => 4220,
+            Self::NotionalLoad => 4222,
+            Self::NotionalLoadData => 4223,
+            Self::UbcLoad => 4400,
+            Self::IbcLoad => 4405,
+            Self::Is1893Load => 4410,
+            Self::AijLoad => 4500,
+            Self::ColombianLoad => 4510,
+            Self::CfeLoad => 4520,
+            Self::RpaLoad => 4530,
+            Self::NtcLoad => 4540,
+            Self::NrcLoad => 4550,
+            Self::NrcLoad2005 => 4560,
+            Self::NrcLoad2010 => 4561,
+            Self::TurkishLoad => 4570,
+            Self::Gb50011Load => 4575,
+            Self::Colombian2010Load => 4576,
+            Self::WindLoad => 4600,
+            Self::WindLoadDynamic => 4610,
+            Self::SnowLoad => 4650,
+            Self::SnowLoadData => 4651,
+            Self::CalculateNaturalFrequency => 4700,
+            Self::CalculateRayleighFrequency => 4701,
+            Self::ModalCalculationRequested => 4710,
+            Self::TimeHistoryLoad => 4820,
+            Self::Unknown(code) => code,
+        }
+    }
+
+    /// Maps a raw `OpenSTAAD` load item type code to [`LoadItemKind`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            3110 => Self::NodalLoad,
+            3120 => Self::NodalInclinedLoad,
+            3210 => Self::UniformForce,
+            3220 => Self::UniformMoment,
+            3230 => Self::ConcentratedForce,
+            3240 => Self::ConcentratedMoment,
+            3250 => Self::LinearVarying,
+            3260 => Self::Trapezoidal,
+            3261 => Self::Hydrostatic,
+            3275 => Self::PhysicalUniformForce,
+            3280 => Self::PhysicalUniformMoment,
+            3285 => Self::PhysicalConcentratedForce,
+            3290 => Self::PhysicalConcentratedMoment,
+            3295 => Self::PhysicalTrapezoidal,
+            3310 => Self::PlatePressure,
+            3311 => Self::PlateConcentratedLoad,
+            3312 => Self::PartialPlatePressure,
+            3320 => Self::PlateTrapezoidal,
+            3322 => Self::SolidLoad,
+            3410 => Self::AreaLoad,
+            3510 => Self::FloorLoadYRange,
+            3511 => Self::FloorLoadXRange,
+            3520 => Self::FloorLoadZRange,
+            3530 => Self::FloorLoadGroup,
+            3551 => Self::OneWayFloorLoadXRange,
+            3552 => Self::OneWayFloorLoadYRange,
+            3553 => Self::OneWayFloorLoadZRange,
+            3554 => Self::OneWayFloorLoadGroup,
+            3620 => Self::PrePostStress,
+            3710 => Self::Temperature,
+            3720 => Self::Strain,
+            3721 => Self::StrainRate,
+            3810 => Self::FixedEnd,
+            3910 => Self::SupportDisplacement,
+            4000 => Self::SelfWeight,
+            4100 => Self::SpectrumLoad,
+            4101 => Self::SpectrumData,
+            4200 => Self::RepeatLoad,
+            4201 => Self::RepeatLoadData,
+            4220 => Self::ReferenceLoad,
+            4222 => Self::NotionalLoad,
+            4223 => Self::NotionalLoadData,
+            4400 => Self::UbcLoad,
+            4405 => Self::IbcLoad,
+            4410 => Self::Is1893Load,
+            4500 => Self::AijLoad,
+            4510 => Self::ColombianLoad,
+            4520 => Self::CfeLoad,
+            4530 => Self::RpaLoad,
+            4540 => Self::NtcLoad,
+            4550 => Self::NrcLoad,
+            4560 => Self::NrcLoad2005,
+            4561 => Self::NrcLoad2010,
+            4570 => Self::TurkishLoad,
+            4575 => Self::Gb50011Load,
+            4576 => Self::Colombian2010Load,
+            4600 => Self::WindLoad,
+            4610 => Self::WindLoadDynamic,
+            4650 => Self::SnowLoad,
+            4651 => Self::SnowLoadData,
+            4700 => Self::CalculateNaturalFrequency,
+            4701 => Self::CalculateRayleighFrequency,
+            4710 => Self::ModalCalculationRequested,
+            4820 => Self::TimeHistoryLoad,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Member load details returned by `Load::member_load_info`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberLoadInfo {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Force/intensity parameters `[dW1, dW2, dW3]`.
+    pub forces: [f64; 3],
+    /// Distance parameters `[dD1, dD2, dD3]`.
+    pub distances: [f64; 3],
+}
+
+/// Element load details returned by `Load::element_load_info`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementLoadInfo {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Element pressure parameters `[dW1, dW2, dW3, dW4]`.
+    pub pressures: [f64; 4],
+    /// Local element load coordinates `[dX1, dY1, dX2, dY2]`.
+    pub coordinates: [f64; 4],
+}
+
+/// Uniformly distributed force or moment load entry returned by `Load::udl_loads` and `Load::uni_moments`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberUniformLoad {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Uniform load magnitude (force/length or moment/length).
+    pub magnitude: f64,
+    /// Distance from start of member to start of load.
+    pub d1: f64,
+    /// Distance from start of member to end of load.
+    pub d2: f64,
+    /// Perpendicular distance from member shear center to loading plane.
+    pub d3: f64,
+}
+
+/// Concentrated force or moment load entry returned by `Load::conc_forces` and `Load::conc_moments`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberConcentratedLoad {
+    /// Load direction (`1..=6`).
+    pub direction: MemberLoadDirection,
+    /// Concentrated force or moment magnitude.
+    pub magnitude: f64,
+    /// Distance from start of member to load point.
+    pub d1: f64,
+    /// Perpendicular distance from member shear center to loading plane.
+    pub d2: f64,
+}
+
+/// Linearly varying member load entry returned by `Load::linear_varying_loads`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberLinearVaryingLoad {
+    /// Load direction (`1..=3`, local X, Y, or Z).
+    pub direction: MemberLoadDirection,
+    /// Load intensity at start of member.
+    pub w1: f64,
+    /// Load intensity at end of member.
+    pub w2: f64,
+    /// Load intensity at midpoint (for triangular load).
+    pub w3: f64,
+}
+
+/// Trapezoidal member load entry returned by `Load::trap_loads`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberTrapezoidalLoad {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Load intensity at start of loaded span.
+    pub w1: f64,
+    /// Load intensity at end of loaded span.
+    pub w2: f64,
+    /// Distance from start of member to loading start point.
+    pub d1: f64,
+    /// Distance from start of member to loading stop point.
+    pub d2: f64,
+}
+
+/// Plate element pressure specification and query entry (`AddElementPressure` / `GetElementPressureLoads`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementPressureSpec {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Pressure (or concentrated force) magnitude.
+    pub pressure: f64,
+    /// Local top-left X coordinate (or concentrated X).
+    pub x1: f64,
+    /// Local top-left Y coordinate (or concentrated Y).
+    pub y1: f64,
+    /// Local bottom-right X coordinate (`0.0` for full-plate or concentrated).
+    pub x2: f64,
+    /// Local bottom-right Y coordinate (`0.0` for full-plate or concentrated).
+    pub y2: f64,
+}
+
+/// Plate element concentrated load entry returned by `Load::element_conc_loads`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementConcLoad {
+    /// Load direction (`1..=9`).
+    pub direction: MemberLoadDirection,
+    /// Concentrated load magnitude.
+    pub pressure: f64,
+    /// Local X coordinate from plate center.
+    pub x: f64,
+    /// Local Y coordinate from plate center.
+    pub y: f64,
+}
+
+/// Variation direction for `Load::add_element_trapezoidal_pressure`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ElementTrapezoidalVaryDirection {
+    /// `1` — Vary along local X.
+    X,
+    /// `2` — Vary along local Y.
+    Y,
+    /// `3` — Vary across corner joints (`JOINT`).
+    Joint,
+    /// Any unrecognized variation code.
+    Unknown(i32),
+}
+
+impl ElementTrapezoidalVaryDirection {
+    /// Converts to the `OpenSTAAD` integer code (`1..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::X => 1,
+            Self::Y => 2,
+            Self::Joint => 3,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Specification for `Load::add_element_trapezoidal_pressure`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementTrapezoidalPressureSpec {
+    /// Load direction (`3..=6` for `LocalZ`, `GlobalX`, `GlobalY`, `GlobalZ`).
+    pub load_direction: MemberLoadDirection,
+    /// Variation direction (`X`, `Y`, or `Joint`).
+    pub vary_direction: ElementTrapezoidalVaryDirection,
+    /// Pressure at start (or corner node 1 when `vary_direction` is `Joint`).
+    pub start_pressure: f64,
+    /// Pressure at end (or corner node 2 when `vary_direction` is `Joint`).
+    pub end_pressure: f64,
+    /// Pressure at corner node 3 (used only when `vary_direction` is `Joint`).
+    pub pressure3: f64,
+    /// Pressure at corner node 4 (used only when `vary_direction` is `Joint`).
+    pub pressure4: f64,
+}
+
+/// Global 3D coordinate bounds `(x_min..=x_max, y_min..=y_max, z_min..=z_max)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AxisBounds3 {
+    /// Minimum global X coordinate.
+    pub x_min: f64,
+    /// Maximum global X coordinate.
+    pub x_max: f64,
+    /// Minimum global Y coordinate.
+    pub y_min: f64,
+    /// Maximum global Y coordinate.
+    pub y_max: f64,
+    /// Minimum global Z coordinate.
+    pub z_min: f64,
+    /// Maximum global Z coordinate.
+    pub z_max: f64,
+}
+
+/// Range selection mode for `Load::add_member_floor_load_ex` and `Load::add_seismic_def_floor_weight`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum FloorLoadRangeType {
+    /// `0` — X-RANGE.
+    XRange,
+    /// `1` — Y-RANGE.
+    YRange,
+    /// `2` — Z-RANGE.
+    ZRange,
+    /// `3` — Floor group load.
+    Group,
+    /// Any unrecognized range type code.
+    Unknown(i32),
+}
+
+impl FloorLoadRangeType {
+    /// Converts to the `OpenSTAAD` integer code (`0..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::XRange => 0,
+            Self::YRange => 1,
+            Self::ZRange => 2,
+            Self::Group => 3,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Global direction code (`0 = Global X`, `1 = Global Y`, `2 = Global Z`) for `AddMemberFloorLoadEx`,
+/// `AddSeismicDefFloorWeight`, and `AddSeismicLoad`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum FloorLoadDirection {
+    /// `0` — Global X.
+    GlobalX,
+    /// `1` — Global Y.
+    GlobalY,
+    /// `2` — Global Z.
+    GlobalZ,
+    /// Any unrecognized direction code.
+    Unknown(i32),
+}
+
+impl FloorLoadDirection {
+    /// Converts to the `OpenSTAAD` integer code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::GlobalX => 0,
+            Self::GlobalY => 1,
+            Self::GlobalZ => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Distribution / floor-group selector (`grpOrOneWay`) for floor loads and seismic floor weights.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum FloorLoadTarget {
+    /// Standard two-way floor load (`0`).
+    #[default]
+    TwoWay,
+    /// One-way floor load (`"0"`).
+    OneWay,
+    /// Floor group name (`FLOOR` group).
+    Group(String),
+}
+
+/// Specification for `Load::add_member_floor_load_ex` and `Load::add_seismic_def_floor_weight`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FloorLoadSpec {
+    /// Coordinate range or group mode.
+    pub range_type: FloorLoadRangeType,
+    /// Global loading direction.
+    pub direction: FloorLoadDirection,
+    /// Pressure magnitude.
+    pub pressure: f64,
+    /// Two-way, one-way, or floor group target.
+    pub target: FloorLoadTarget,
+    /// Bounding box coordinates.
+    pub bounds: AxisBounds3,
+}
+
+/// Beam influence area entry returned by `Load::influence_area`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BeamInfluenceArea {
+    /// Beam identifier.
+    pub beam: BeamId,
+    /// Tributary influence area on `beam`.
+    pub area: f64,
+}
+
+/// Intensity-height data point for `Load::add_wind_intensity`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct WindIntensityPoint {
+    /// Wind pressure intensity at `height`.
+    pub intensity: f64,
+    /// Height above ground/datum.
+    pub height: f64,
+}
+
+/// Wind loading direction passed to `Load::add_wind_load`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum WindDirection {
+    /// `1` — Global `+X`.
+    GlobalX,
+    /// `3` — Global `+Z`.
+    GlobalZ,
+    /// `4` — Global `-X`.
+    GlobalNegX,
+    /// `6` — Global `-Z`.
+    GlobalNegZ,
+    /// Any unrecognized wind direction code.
+    Unknown(i32),
+}
+
+impl WindDirection {
+    /// Converts to the `OpenSTAAD` integer wind direction code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::GlobalX => 1,
+            Self::GlobalZ => 3,
+            Self::GlobalNegX => 4,
+            Self::GlobalNegZ => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Specification for `Load::add_wind_load`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct WindLoadSpec {
+    /// Wind definition type number ID.
+    pub type_no: i32,
+    /// Wind load direction (`GlobalX`, `GlobalZ`, `GlobalNegX`, `GlobalNegZ`).
+    pub direction: WindDirection,
+    /// Multiplying factor (negative values reverse load direction).
+    pub factor: f64,
+    /// `true` for open structure, `false` for closed structure.
+    pub open_structure: bool,
+    /// Global bounding box for wind load application.
+    pub bounds: AxisBounds3,
+}
+
+/// ASCE 7 wind standard edition code for `AddWindDefinitionASCE7Parameters` and
+/// `ComputeWallWindPressureProfile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum Asce7Code {
+    /// `0` — ASCE 7-1995.
+    Asce7_1995,
+    /// `1` — ASCE 7-2002.
+    Asce7_2002,
+    /// `2` — ASCE 7-2010.
+    Asce7_2010,
+    /// `3` — ASCE 7-2016.
+    Asce7_2016,
+    /// Any unrecognized ASCE 7 code.
+    Unknown(i32),
+}
+
+impl Asce7Code {
+    /// Converts to the `OpenSTAAD` integer ASCE 7 code (`0..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Asce7_1995 => 0,
+            Self::Asce7_2002 => 1,
+            Self::Asce7_2010 => 2,
+            Self::Asce7_2016 => 3,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Building risk / importance category for ASCE 7 wind definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum Asce7BuildingClass {
+    /// `0` — Category I.
+    CategoryI,
+    /// `1` — Category II.
+    CategoryII,
+    /// `2` — Category III.
+    CategoryIII,
+    /// `3` — Category IV.
+    CategoryIV,
+    /// Any unrecognized building class code.
+    Unknown(i32),
+}
+
+impl Asce7BuildingClass {
+    /// Converts to the `OpenSTAAD` integer category code (`0..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::CategoryI => 0,
+            Self::CategoryII => 1,
+            Self::CategoryIII => 2,
+            Self::CategoryIV => 3,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Structure classification for ASCE 7 wind definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum Asce7StructureType {
+    /// `0` — Building structures.
+    Building,
+    /// `1` — Chimney, tank, and similar structures.
+    Chimney,
+    /// `2` — Solid signs.
+    SolidSign,
+    /// `3` — Open signs.
+    OpenSign,
+    /// `4` — Lattice framework.
+    LatticeFramework,
+    /// `5` — Trussed tower.
+    TrussedTower,
+    /// Any unrecognized structure type code.
+    Unknown(i32),
+}
+
+impl Asce7StructureType {
+    /// Converts to the `OpenSTAAD` integer structure type code (`0..=5`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Building => 0,
+            Self::Chimney => 1,
+            Self::SolidSign => 2,
+            Self::OpenSign => 3,
+            Self::LatticeFramework => 4,
+            Self::TrussedTower => 5,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Wind exposure category (`A`..`D`) for ASCE 7 wind definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum WindExposureCategory {
+    /// `0` — Exposure A.
+    A,
+    /// `1` — Exposure B.
+    B,
+    /// `2` — Exposure C.
+    C,
+    /// `3` — Exposure D.
+    D,
+    /// Any unrecognized exposure category code.
+    Unknown(i32),
+}
+
+impl WindExposureCategory {
+    /// Converts to the `OpenSTAAD` integer exposure code (`0..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::A => 0,
+            Self::B => 1,
+            Self::C => 2,
+            Self::D => 3,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Building wall face for ASCE 7 wind pressure calculation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum WindWallType {
+    /// `0` — Windward wall.
+    Windward,
+    /// `1` — Leeward wall.
+    Leeward,
+    /// `2` — Side wall.
+    SideWall,
+    /// Any unrecognized wall type code.
+    Unknown(i32),
+}
+
+impl WindWallType {
+    /// Converts to the `OpenSTAAD` integer wall type code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Windward => 0,
+            Self::Leeward => 1,
+            Self::SideWall => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Shared ASCE 7 terrain and building parameters used by
+/// `Load::compute_wall_wind_pressure_profile` and `Load::compute_wall_wind_pressure_profile_asce7_2016`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Asce7WallWindProfileSpec {
+    /// Basic wind speed.
+    pub wind_speed: f64,
+    /// Building risk/importance class.
+    pub building_class: Asce7BuildingClass,
+    /// Structure classification.
+    pub structure_type: Asce7StructureType,
+    /// Terrain exposure category.
+    pub exposure: WindExposureCategory,
+    /// `true` for speed-up over escarpments, `false` over hills.
+    pub escarpment: bool,
+    /// Unit codes for the 8 input quantities (`[speed_unit, ground_elev_unit, h_unit, lh_unit, x_unit, bldg_h_unit, bldg_l_unit, bldg_w_unit]`).
+    pub units_data: [i32; 8],
+    /// Escarpment geometry `[type, H, Lh, x]`.
+    pub escarpment_data: [f64; 4],
+    /// Building/structure geometry and dynamic properties (7 elements).
+    pub building_data: [f64; 7],
+    /// Target wall face (`Windward`, `Leeward`, or `SideWall`).
+    pub wall_type: WindWallType,
+}
+
+/// Full ASCE 7 wind definition parameters for `Load::add_wind_definition_asce7`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Asce7WindDefinitionSpec {
+    /// Wind definition type number ID.
+    pub type_no: i32,
+    /// ASCE 7 edition.
+    pub code: Asce7Code,
+    /// Ground elevation above sea level (required for `Asce7_2016`, `0.0` otherwise).
+    pub height_above_sea_level: f64,
+    /// `true` for flexible structure, `false` for rigid structure.
+    pub is_flexible: bool,
+    /// Common wind profile parameters.
+    pub profile: Asce7WallWindProfileSpec,
+    /// Per-factor user-override flags (`1` = user input, `0` = calculated) for `[Kz, Kzt, I, Kd, Ke, G, Cp, GCpi]`.
+    pub factors_user_input: [i32; 8],
+    /// Factor values `[Kz, Kzt, I, Kd, Ke, G, Cp, GCpi]`.
+    pub factors: [f64; 8],
+}
+
+/// Seismic code identifier passed to `Load::add_seismic_definition`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SeismicCode {
+    /// `0` — UBC 1985.
+    Ubc1985,
+    /// `1` — UBC 1994.
+    Ubc1994,
+    /// `2` — UBC 1997.
+    Ubc1997,
+    /// `3` — Indian IS 1893-1984.
+    Is1893_1984,
+    /// `4` — Indian IS 1893-2002/2005.
+    Is1893_2002,
+    /// `5` — IBC 2000.
+    Ibc2000,
+    /// `6` — IBC 2003.
+    Ibc2003,
+    /// `7` — Colombian NSR-98.
+    Nsr98,
+    /// `8` — Japanese AIJ.
+    Aij,
+    /// `9` — Algerian RPA.
+    Rpa,
+    /// `10` — Mexican CFE-1993.
+    Cfe1993,
+    /// `11` — Mexican NTC-1987.
+    Ntc1987,
+    /// `12` — Indian IS 1893-2016.
+    Is1893_2016,
+    /// `13` — Indian IS 1893 (Part 4) 2015.
+    Is1893Part4_2015,
+    /// `14` — IBC 2006.
+    Ibc2006,
+    /// `15` — IBC 2012.
+    Ibc2012,
+    /// `16` — IBC 2015.
+    Ibc2015,
+    /// `17` — IBC 2018.
+    Ibc2018,
+    /// `18` — Canadian NRC-2005.
+    Nrc2005,
+    /// `19` — Canadian NRC-2010.
+    Nrc2010,
+    /// `20` — Canadian NRC-1995.
+    Nrc1995,
+    /// `21` — Colombian NSR-2010.
+    Nsr2010,
+    /// `22` — Chinese GB50011-2001.
+    Gb50011_2001,
+    /// `23` — Chinese GB50011-2010.
+    Gb50011_2010,
+    /// `24` — Turkish.
+    Turkish,
+    /// Any unrecognized seismic code.
+    Unknown(i32),
+}
+
+impl SeismicCode {
+    /// Converts to the `OpenSTAAD` integer seismic code (`0..=24`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Ubc1985 => 0,
+            Self::Ubc1994 => 1,
+            Self::Ubc1997 => 2,
+            Self::Is1893_1984 => 3,
+            Self::Is1893_2002 => 4,
+            Self::Ibc2000 => 5,
+            Self::Ibc2003 => 6,
+            Self::Nsr98 => 7,
+            Self::Aij => 8,
+            Self::Rpa => 9,
+            Self::Cfe1993 => 10,
+            Self::Ntc1987 => 11,
+            Self::Is1893_2016 => 12,
+            Self::Is1893Part4_2015 => 13,
+            Self::Ibc2006 => 14,
+            Self::Ibc2012 => 15,
+            Self::Ibc2015 => 16,
+            Self::Ibc2018 => 17,
+            Self::Nrc2005 => 18,
+            Self::Nrc2010 => 19,
+            Self::Nrc1995 => 20,
+            Self::Nsr2010 => 21,
+            Self::Gb50011_2001 => 22,
+            Self::Gb50011_2010 => 23,
+            Self::Turkish => 24,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Seismic code selector used specifically by `Load::add_seismic_def_member_weight`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SeismicMemberWeightCode {
+    /// `0` — Auto-detect from active seismic definition.
+    AutoDetect,
+    /// `1` — Algerian RPA.
+    Rpa,
+    /// `2` — Canadian NRC-1995.
+    Nrc1995,
+    /// `3` — Canadian NRC-2005.
+    Nrc2005,
+    /// `4` — Canadian NRC-2010.
+    Nrc2010,
+    /// `5` — Canadian NRC-2020.
+    Nrc2020,
+    /// `6` — Chinese GB50011-2001.
+    Gb50011_2001,
+    /// `7` — Chinese GB50011-2010.
+    Gb50011_2010,
+    /// `8` — Colombian NSR-95.
+    Nsr95,
+    /// `9` — Colombian NSR-2010.
+    Nsr2010,
+    /// `10` — IBC 2000.
+    Ibc2000,
+    /// `11` — IBC 2003 / ASCE 7-02.
+    Ibc2003,
+    /// `12` — IBC 2006/2009 / ASCE 7-05.
+    Ibc2006,
+    /// `13` — IBC 2012 / ASCE 7-10.
+    Ibc2012,
+    /// `14` — IBC 2015 / ASCE 7-10.
+    Ibc2015,
+    /// `15` — IBC 2018 / ASCE 7-16.
+    Ibc2018,
+    /// `16` — Indian IS 1893-1984.
+    Is1893_1984,
+    /// `17` — Indian IS 1893-2002/2005.
+    Is1893_2002,
+    /// `18` — Indian IS 1893-2016.
+    Is1893_2016,
+    /// `19` — Indian IS 1893 (Part 4) 2015.
+    Is1893Part4_2015,
+    /// `20` — Japanese AIJ.
+    Aij,
+    /// `21` — Mexican CFE-1993.
+    Cfe1993,
+    /// `22` — Mexican NTC-1987.
+    Ntc1987,
+    /// `23` — Turkish.
+    Turkish,
+    /// `24` — UBC 1985.
+    Ubc1985,
+    /// `25` — UBC 1994.
+    Ubc1994,
+    /// `26` — UBC 1997.
+    Ubc1997,
+    /// Any unrecognized seismic weight code.
+    Unknown(i32),
+}
+
+impl SeismicMemberWeightCode {
+    /// Converts to the `OpenSTAAD` integer code (`0..=26`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::AutoDetect => 0,
+            Self::Rpa => 1,
+            Self::Nrc1995 => 2,
+            Self::Nrc2005 => 3,
+            Self::Nrc2010 => 4,
+            Self::Nrc2020 => 5,
+            Self::Gb50011_2001 => 6,
+            Self::Gb50011_2010 => 7,
+            Self::Nsr95 => 8,
+            Self::Nsr2010 => 9,
+            Self::Ibc2000 => 10,
+            Self::Ibc2003 => 11,
+            Self::Ibc2006 => 12,
+            Self::Ibc2012 => 13,
+            Self::Ibc2015 => 14,
+            Self::Ibc2018 => 15,
+            Self::Is1893_1984 => 16,
+            Self::Is1893_2002 => 17,
+            Self::Is1893_2016 => 18,
+            Self::Is1893Part4_2015 => 19,
+            Self::Aij => 20,
+            Self::Cfe1993 => 21,
+            Self::Ntc1987 => 22,
+            Self::Turkish => 23,
+            Self::Ubc1985 => 24,
+            Self::Ubc1994 => 25,
+            Self::Ubc1997 => 26,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Distribution kind for `Load::add_seismic_def_member_weight`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SeismicMemberWeightKind {
+    /// `1` — Uniform member weight.
+    Uniform,
+    /// `2` — Concentrated member weight.
+    Concentrated,
+    /// Any unrecognized member weight kind code.
+    Unknown(i32),
+}
+
+impl SeismicMemberWeightKind {
+    /// Converts to the `OpenSTAAD` integer code (`1` or `2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Uniform => 1,
+            Self::Concentrated => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Specification for `Load::add_seismic_def_member_weight`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SeismicMemberWeightSpec {
+    /// Seismic code selector.
+    pub seismic_code: SeismicMemberWeightCode,
+    /// Uniform or concentrated weight.
+    pub kind: SeismicMemberWeightKind,
+    /// Weight magnitude.
+    pub weight: f64,
+    /// Start distance from member start node.
+    pub start_dist: f64,
+    /// End distance from member start node.
+    pub end_dist: f64,
+    /// Target member IDs.
+    pub members: Vec<BeamId>,
+}
+
+/// Wall area direction (`"X"` or `"Z"`) for `Load::add_seismic_def_wall_area`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum WallAreaDirection {
+    /// `"X"` — Global X direction.
+    X,
+    /// `"Z"` — Global Z direction.
+    Z,
+}
+
+impl WallAreaDirection {
+    /// Returns the `OpenSTAAD` direction string (`"X"` or `"Z"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X => "X",
+            Self::Z => "Z",
+        }
+    }
+}
+
+/// Direction code passed to `Load::add_notional_load`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum NotionalLoadDirection {
+    /// `1` — X direction.
+    X,
+    /// `2` — Y direction.
+    Y,
+    /// `3` — Z direction.
+    Z,
+    /// `4` — `GlobalLoadDirection` X.
+    GlobalX,
+    /// `5` — `GlobalLoadDirection` Y.
+    GlobalY,
+    /// `6` — `GlobalLoadDirection` Z.
+    GlobalZ,
+    /// Any unrecognized notional direction code.
+    Unknown(i32),
+}
+
+impl NotionalLoadDirection {
+    /// Converts to the `OpenSTAAD` integer direction code (`1..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::X => 1,
+            Self::Y => 2,
+            Self::Z => 3,
+            Self::GlobalX => 4,
+            Self::GlobalY => 5,
+            Self::GlobalZ => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Single notional load contribution passed to `Load::add_notional_load`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NotionalLoadEntry {
+    /// Source primary or reference load case ID.
+    pub load_case: LoadCaseId,
+    /// Multiplication factor.
+    pub factor: f64,
+    /// Notional load direction.
+    pub direction: NotionalLoadDirection,
+}
+
+/// Source load reference returned by `Load::notional_load_by_index`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum NotionalSourceLoad {
+    /// Positive COM ID — primary load case.
+    Primary(LoadCaseId),
+    /// Negative COM ID — reference load case (stored as positive [`LoadCaseId`]).
+    Reference(LoadCaseId),
+}
+
+/// Notional load item returned by `Load::notional_load_by_index`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NotionalLoadItem {
+    /// Global direction (`X`, `Y`, or `Z`).
+    pub direction: GlobalAxis,
+    /// Source primary or reference load case.
+    pub source: NotionalSourceLoad,
+    /// Multiplication factor.
+    pub factor: f64,
+}
+
+/// Direct analysis parameter kind (`FLEX = 0`, `AXIAL = 2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum DirectAnalysisParamType {
+    /// `0` — Flexural stiffness factor (`FLEX`).
+    Flex,
+    /// `2` — Axial stiffness member list (`AXIAL`).
+    Axial,
+    /// Any unrecognized parameter type code.
+    Unknown(i32),
+}
+
+impl DirectAnalysisParamType {
+    /// Converts to the `OpenSTAAD` integer code (`0` or `2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Flex => 0,
+            Self::Axial => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Response spectrum loading code passed to `Load::add_response_spectrum_load`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ResponseSpectrumCode {
+    /// `0` — Generic or custom.
+    Custom,
+    /// `1` — IS:1893 Part 1 2002.
+    Is1893Part1_2002,
+    /// `2` — IS:1893 2016.
+    Is1893_2016,
+    /// `3` — IS:1893 Part 4 2015.
+    Is1893Part4_2015,
+    /// `4` — ENV 1998-1:1994.
+    Eurocode8_1994,
+    /// `5` — EN 1998-1:2004.
+    Eurocode8_2004,
+    /// `6` — IBC 2006.
+    Ibc2006,
+    /// `7` — IBC 2012.
+    Ibc2012,
+    /// `8` — IBC 2015.
+    Ibc2015,
+    /// `9` — IBC 2018.
+    Ibc2018,
+    /// `10` — `SNiP` II-7-81.
+    SnipIi7_81,
+    /// `11` — SP 14.13330.2011.
+    Sp14_2011,
+    /// `12` — Canadian NRC-2005.
+    Nrc2005,
+    /// `13` — Canadian NRC-2010.
+    Nrc2010,
+    /// `14` — GB 50011 2010.
+    Gb50011_2010,
+    /// `15` — Canadian NRC-2020.
+    Nrc2020,
+    /// Any unrecognized response spectrum code.
+    Unknown(i32),
+}
+
+impl ResponseSpectrumCode {
+    /// Converts to the `OpenSTAAD` integer code (`0..=15`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Custom => 0,
+            Self::Is1893Part1_2002 => 1,
+            Self::Is1893_2016 => 2,
+            Self::Is1893Part4_2015 => 3,
+            Self::Eurocode8_1994 => 4,
+            Self::Eurocode8_2004 => 5,
+            Self::Ibc2006 => 6,
+            Self::Ibc2012 => 7,
+            Self::Ibc2015 => 8,
+            Self::Ibc2018 => 9,
+            Self::SnipIi7_81 => 10,
+            Self::Sp14_2011 => 11,
+            Self::Nrc2005 => 12,
+            Self::Nrc2010 => 13,
+            Self::Gb50011_2010 => 14,
+            Self::Nrc2020 => 15,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Modal combination rule passed to `Load::add_response_spectrum_load`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ModalCombinationRule {
+    /// `0` — SRSS.
+    Srss,
+    /// `1` — ABS.
+    Abs,
+    /// `2` — CQC.
+    Cqc,
+    /// `3` — ASCE.
+    Asce,
+    /// `4` — TEN.
+    Ten,
+    /// `5` — CSM.
+    Csm,
+    /// `6` — GRP.
+    Grp,
+    /// Any unrecognized modal combination code.
+    Unknown(i32),
+}
+
+impl ModalCombinationRule {
+    /// Converts to the `OpenSTAAD` integer modal combination code (`0..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Srss => 0,
+            Self::Abs => 1,
+            Self::Cqc => 2,
+            Self::Asce => 3,
+            Self::Ten => 4,
+            Self::Csm => 5,
+            Self::Grp => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Specification for `Load::add_response_spectrum_load`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ResponseSpectrumSpec {
+    /// Response spectrum loading code.
+    pub code: ResponseSpectrumCode,
+    /// Modal combination rule.
+    pub combination: ModalCombinationRule,
+    /// Primary parameter `(keyword, value)` pairs (Set 1).
+    pub set1_params: Vec<(String, f64)>,
+    /// Spectrum generation `(keyword, value)` pairs (Set 2, mutually exclusive with `spectral_pairs`).
+    pub set2_params: Vec<(String, f64)>,
+    /// Explicit `(period, acceleration)` spectrum data pairs (mutually exclusive with `set2_params`).
+    pub spectral_pairs: Vec<(f64, f64)>,
+}
+
+/// Response spectrum load details returned by `Load::response_spectrum_load`.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ResponseSpectrumLoadData {
+    /// Parameter values in requested order (or full code order when no filter was passed).
+    pub parameter_values: Vec<f64>,
+    /// `(period, acceleration)` spectral data pairs.
+    pub spectral_pairs: Vec<(f64, f64)>,
 }

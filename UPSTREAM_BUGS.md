@@ -149,5 +149,33 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
 4. **Docstring / example errors in `osgeometry.py`:**
    - `DoTranslationalRepeat` documents `axis_dir` as `0 = GX, 1 = GY, 2 = GZ`, while its example passes `3` (invalid).
    - `CreatePhysicalMember` documents an unused `physicalMemberName` argument absent from its signature/COM call.
-   - `GetParametricSurfaceInfoEx` example calls `GetParametricSurfaceInfo(1)`, `GetParametricSurfaceSubType` docstring documents `surfaceNo: int` instead of `surfaceName: str`, and `GetPID` / `UpdateGroup` / `IntersectBeams` / `GetIntersectBeamsCount` examples omit required parameters.
+    - `GetParametricSurfaceInfoEx` example calls `GetParametricSurfaceInfo(1)`, `GetParametricSurfaceSubType` docstring documents `surfaceNo: int` instead of `surfaceName: str`, and `GetPID` / `UpdateGroup` / `IntersectBeams` / `GetIntersectBeamsCount` examples omit required parameters.
+
+---
+
+# Additional `osload.py` Bugs & Quirks Observed While Porting (`26.0.1.14`)
+
+1. **Wrong first COM argument passed (count instead of entity ID) in `GetElementPressureLoads`, `GetElementConcLoads`, and `GetLinearVaryingLoads`:**
+   - `GetElementPressureLoads(varPlateNo)` passes `PressureLoadCount` instead of `varPlateNo`.
+   - `GetElementConcLoads(varPlateNo)` passes `ConcentratedLoadCount` instead of `varPlateNo`.
+   - `GetLinearVaryingLoads(nBeamNo)` passes `LinearVaryingLoadCount` instead of `nBeamNo`.
+   - Staadium passes the plate/beam ID cleanly.
+2. **Mismatched `SAFEARRAY` element types (`GetRepeatLoadByIndex`, `GetNotionalLoadByIndex`, `AddWindDefinitionASCE7Parameters`):**
+   - `GetRepeatLoadByIndex` allocates `make_safe_array_long` (`VT_I4`) for `varLoadFactor` and tags it `VT_ARRAY | VT_R8`. Staadium allocates `ArrayOutKind::F64`.
+   - `GetNotionalLoadByIndex` allocates `make_safe_array_double` (`VT_R8`) for `LoadCase` and tags it `VT_ARRAY | VT_I4`. Staadium allocates `ArrayOutKind::I32`.
+   - `AddWindDefinitionASCE7Parameters` wraps `varUnitsData` and `varFactorsUserInput` (documented as integer lists, matching `ComputeWallWindPressureProfile` / `ComputeWallWindPressureProfileASCE72016`) with `make_safe_array_double_input`. Staadium passes `I32Array`.
+3. **Missing `[in, out]` `nStartLoadCaseNo` parameter & broken `VARIANT` ref in `AddAutoLoadCombinations`:**
+   `osload.py` omits `nStartLoadCaseNo`, hardcodes `0`, and wraps a `VARIANT` inside `make_variant_vt_ref(..., VT_I4)`. Staadium uses `InvokeArg::InOutScalar(ComValue::I32(...))` and accepts `Option<LoadCaseId>`.
+4. **Dropped spectral pairs in `GetResponseSpectrumLoad`:**
+   When `parameterList` is non-empty, `osload.py` skips `GetResponseSpectrumDataArraySize` (leaving the spectral array size `0`) and reads `rs_spectral_data_safe_list[0]` instead of `rsSpectralDataList[0]`. Staadium always queries `GetResponseSpectrumDataArraySize` and reads the returned `OutArray`.
+5. **Discarded attribute value in `GetAttribute` & silent `None` / unguarded empty arrays:**
+   - `GetAttribute` discards `retVal` and returns `True`; Staadium returns `Result<i32>`.
+   - `GetReferenceLoadByIndex` returns `None` when `count <= 0`; Staadium returns `Ok(Vec::new())`.
+   - Count-backed array getters (`GetNodalLoads`, `GetUNIMoments`, `GetTrapLoads`, `GetConcForces`, `GetConcMoments`, `GetLinearVaryingLoads`, `GetElementPressureLoads`, `GetElementConcLoads`, `GetLoadAndFactorForCombination`, `GetRepeatLoadByIndex`, `GetNotionalLoadByIndex`, `GetReferenceLoadCaseNumbers`, `GetResponseSpectrumLoadList`, `GetInfluenceArea`) do not short-circuit `count == 0` before allocating `SAFEARRAY`s; Staadium short-circuits `count == 0` to `Ok(Vec::new())`.
+   - `GetMemberLoadInfo`, `GetElementLoadInfo`, and `GetLoadEnvelopeDetails` wrap `make_safe_array_long` in `make_variant_vt_ref(..., VT_I4)`; Staadium uses `InvokeArg::OutScalar(ScalarOutKind::I32)`.
+6. **Docstring / type-hint mismatches (`osload.py`):**
+   - `GetUDLLoads` returns a 5-tuple of parallel lists while all other member/element load getters return a list of tuples; Staadium returns `Vec<Struct>` uniformly.
+   - `AddMemberFloorLoadEx` / `AddSeismicDefFloorWeight` annotate `grpOrOneWay: int` while docstrings document string inputs (`""`, `"0"`, or floor group name); Staadium models this via `FloorLoadTarget`.
+   - `AddMemberFixedEnd` annotates `loadStart: float, loadEnd: float` for 6-element float lists; Staadium takes `Force6`.
+   - `GetElementLoadInfo` docstring lists direction codes `0..=8` instead of `1..=9`; `AddAutoCombinationRepeat` annotates `varCode: bool, varCategory: bool` for strings; `AddWindDefinitionASCE7Parameters` documents length-7 for length-8 arrays; `AddResponseSpectrumLoad` calls `AddResponseSpectrumLoadEx` and duplicates `GetLoadType`/`AddElementPressure` in `self._functions`.
 
