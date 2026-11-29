@@ -471,3 +471,65 @@ unsafe fn read_safearray_with_kind(
 
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_in_variants() -> Result<()> {
+        let apt = Rc::new(StaApartment::init()?);
+
+        let int_var = com_value_to_owned_variant(&ComValue::I32(42))?;
+        assert_eq!(
+            variant_to_com_value(int_var.as_raw(), &apt, "test")?.as_i32("test")?,
+            42
+        );
+
+        let float_var = com_value_to_owned_variant(&ComValue::F64(3.25))?;
+        let out_f64 = variant_to_com_value(float_var.as_raw(), &apt, "test")?.as_f64("test")?;
+        assert!((out_f64 - 3.25).abs() < f64::EPSILON);
+
+        let str_var = com_value_to_owned_variant(&ComValue::String("hello staad".to_string()))?;
+        assert_eq!(
+            variant_to_com_value(str_var.as_raw(), &apt, "test")?.into_string("test")?,
+            "hello staad"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn out_array_handles_empty_and_populated_safearrays() -> Result<()> {
+        let empty = PreparedArg::from_invoke_arg(&InvokeArg::OutArray {
+            kind: ArrayOutKind::I32,
+            len: 0,
+        })?;
+        let empty_val = empty.into_out_value("test_empty")?;
+        assert!(matches!(empty_val, Some(ComValue::I32Array(v)) if v.is_empty()));
+
+        let populated = PreparedArg::from_invoke_arg(&InvokeArg::OutArray {
+            kind: ArrayOutKind::I32,
+            len: 3,
+        })?;
+        if let PreparedArg::OutArray { ptr_slot, .. } = &populated {
+            let mut raw_data: *mut c_void = ptr::null_mut();
+            // SAFETY: `**ptr_slot` is a valid 3-element `VT_I4` SAFEARRAY created by `from_invoke_arg`.
+            unsafe { SafeArrayAccessData(**ptr_slot, &raw mut raw_data) }.map_err(|err| {
+                Error::Com {
+                    operation: "SafeArrayAccessData",
+                    hresult: err.code().0,
+                    message: err.message(),
+                }
+            })?;
+            // SAFETY: `raw_data` points to 3 contiguous `i32` slots while accessed.
+            unsafe {
+                let slice = std::slice::from_raw_parts_mut(raw_data.cast::<i32>(), 3);
+                slice.copy_from_slice(&[10, 20, 30]);
+                let _ = SafeArrayUnaccessData(**ptr_slot);
+            }
+        }
+        let val = populated.into_out_value("test_populated")?;
+        assert!(matches!(val, Some(ComValue::I32Array(v)) if v == [10, 20, 30]));
+        Ok(())
+    }
+}

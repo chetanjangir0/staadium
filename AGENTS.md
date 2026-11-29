@@ -11,9 +11,11 @@ Guidance for AI coding agents working on **Staadium**, a Rust port of Bentley Sy
 - **Practical Implications for Agents:**
   - Keep source files and Cargo builds on the WSL Linux filesystem (not `/mnt/c/...`) for acceptable I/O performance.
   - Pure-Rust logic, mock/trait unit tests, `cargo fmt`, and host-compatible checks run directly in WSL.
-  - Windows COM code (`windows` crate, `IDispatch`, `VARIANT`, `SAFEARRAY`, `CoInitializeEx`) must compile against a Windows target (e.g., `x86_64-pc-windows-msvc` via `cargo-xwin` or Windows-side `cargo` over WSL interop) and requires a live Windows STAAD.Pro instance for end-to-end COM integration tests.
-  - **Path & Line-Ending Hygiene:** Be explicit about Windows vs. WSL path translation when passing `.std` model paths to OpenSTAAD COM APIs (e.g., `connect(filepath)` expects a Windows path), and respect `.gitattributes` / LF vs. CRLF conventions.
-  - **Do not guess environment capabilities:** Check what toolchains (`rustup target list --installed`, `cargo-xwin`, WSL interop) are actually present before assuming a build/test command will run.
+  - Windows COM code (`windows` crate, `IDispatch`, `VARIANT`, `SAFEARRAY`, `CoInitializeEx`) must compile against a Windows target (`x86_64-pc-windows-msvc` via `flake.nix` + `cargo-xwin`) and requires a live Windows STAAD.Pro instance for end-to-end COM integration tests.
+  - **Nix Flake Toolchain (NixOS-WSL):** System `rustc`/`cargo` on WSL only includes Linux targets. Always use `nix develop --command ...` for Windows cross-compilation (`x86_64-pc-windows-msvc` + `cargo-xwin` + `clang`/`lld`, cached under `.xwin-cache/`).
+  - **WSL Interop Guardrail:** When invoking Windows `.exe` binaries from non-interactive WSL shells, always redirect stdin (`< /dev/null`) so Windows console apps do not hang waiting on input handles.
+  - **Path & Line-Ending Hygiene:** Be explicit about Windows vs. WSL path translation when passing `.std` model paths to OpenSTAAD COM APIs (e.g., `open_file(filepath)` expects a Windows path), and respect `.gitattributes` / LF vs. CRLF conventions.
+  - **Do not guess environment capabilities:** Check what toolchains (`nix develop`, `cargo-xwin`, WSL interop) are actually present before assuming a build/test command will run.
 
 ### Using OpenSTAAD MCP (`openstaad-mcp`) as a Porting Oracle
 
@@ -55,13 +57,22 @@ Whenever a design fork or trade-off arises, the AI **MUST**:
 
 ## 3. Build, Lint & Quality Gate Commands
 
-Run these checks before considering any task or commit complete (adapting target flags once the project's `Cargo.toml` and Windows cross-compile setup are established):
+Run these checks before considering any task or commit complete:
 
 - **Format check:** `cargo fmt --all -- --check`
-- **Strict lints:** `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+- **Strict lints (host):** `cargo clippy --workspace --all-targets --all-features -- -D warnings`
 - **Host tests (pure-Rust / mocked seams):** `cargo test --workspace --all-features`
-- **Windows target check (from WSL, once configured):** `cargo check --workspace --target x86_64-pc-windows-msvc` (or `cargo xwin check --workspace --target x86_64-pc-windows-msvc`)
-- **Feature matrix:** Ensure `--no-default-features` and `--all-features` both compile cleanly once features exist.
+- **Windows target lints & build (via Nix flake):**
+  - `nix develop --command cargo xwin clippy --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings`
+  - `nix develop --command cargo xwin build --workspace --target x86_64-pc-windows-msvc`
+- **Feature matrix:** Ensure `--no-default-features` and `--all-features` both compile cleanly on both Linux and `x86_64-pc-windows-msvc`.
+- **Live STAAD.Pro smoke test:** `nix develop --command cargo xwin build --example smoke_geometry --target x86_64-pc-windows-msvc` (run the resulting `.exe` on Windows with a scratch `.std` model open).
+
+### Locked-In Workspace Architecture
+
+- **Crates:** `staadium-core` (`#![forbid(unsafe_code)]`, domain types, `thiserror` `Error`, `ComTransport`/`ComObject` seam, `MockTransport`), `staadium-com` (isolated `unsafe` Windows `IDispatch` + `SAFEARRAY` + STA `CoInitializeEx` backend), and `staadium` (public facade re-exporting `staadium-core` and wiring `staadium-com`).
+- **API & Threading:** Synchronous, thread-pinned (`!Send` / `!Sync`) client; idiomatic `snake_case` methods with typed structs/enums and `#[doc(alias = "...")]` for `OpenSTAAD` names; optional `serde` and `mock` features.
+- **Upstream Bugs:** Logged in `UPSTREAM_BUGS.md`; never replicate `openstaadpy` wrapper bugs.
 
 ---
 
