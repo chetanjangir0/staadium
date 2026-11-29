@@ -869,3 +869,69 @@ impl PrintOption {
         }
     }
 }
+
+/// Global axis index for `Load::add_self_weight` (`1 = X`, `2 = Y`, `3 = Z`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum GlobalAxis {
+    /// `1` — Global X.
+    X,
+    /// `2` — Global Y.
+    Y,
+    /// `3` — Global Z.
+    Z,
+}
+
+impl GlobalAxis {
+    /// Converts to the `OpenSTAAD` integer axis index (`1..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::X => 1,
+            Self::Y => 2,
+            Self::Z => 3,
+        }
+    }
+}
+
+/// Direction specifier for distributed member loads (`AddMemberUniformForce`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MemberLoadDirection {
+    /// `1` — Local X.
+    LocalX,
+    /// `2` — Local Y.
+    LocalY,
+    /// `3` — Local Z.
+    LocalZ,
+    /// `4` — Global X.
+    GlobalX,
+    /// `5` — Global Y.
+    GlobalY,
+    /// `6` — Global Z.
+    GlobalZ,
+    /// `7` — Projected X.
+    ProjectedX,
+    /// `8` — Projected Y.
+    ProjectedY,
+    /// `9` — Projected Z.
+    ProjectedZ,
+}
+
+impl MemberLoadDirection {
+    /// Converts to the `OpenSTAAD` integer direction code (`1..=9`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::LocalX => 1,
+            Self::LocalY => 2,
+            Self::LocalZ => 3,
+            Self::GlobalX => 4,
+            Self::GlobalY => 5,
+            Self::GlobalZ => 6,
+            Self::ProjectedX => 7,
+            Self::ProjectedY => 8,
+            Self::ProjectedZ => 9,
+        }
+    }
+}

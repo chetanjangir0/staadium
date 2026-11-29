@@ -6,9 +6,14 @@
 use std::rc::Rc;
 
 use crate::error::{Error, Result};
-use crate::helpers::{check_optional_status, query_count, query_presized_i32_list};
+use crate::helpers::{
+    check_optional_status, check_truthy_status, query_count, query_presized_i32_list,
+};
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
-use crate::types::{EnvelopeDetails, EnvelopeId, EnvelopeType, LoadCaseId, LoadType};
+use crate::types::{
+    BeamId, EnvelopeDetails, EnvelopeId, EnvelopeType, Force6, GlobalAxis, LoadCaseId, LoadType,
+    MemberLoadDirection, NodeId,
+};
 
 /// Wrapper around `OpenSTAAD`'s `Load` COM sub-object (`staad.Load`).
 #[derive(Debug, Clone)]
@@ -160,6 +165,152 @@ impl Load {
             .remove(0)
             .into_i32_array("GetLoadListfromLoadEnvelope")?;
         Ok(raw_ids.into_iter().map(LoadCaseId).collect())
+    }
+
+    /// Creates a new primary load case with `title` and returns its [`LoadCaseId`].
+    #[doc(alias = "CreateNewPrimaryLoad")]
+    pub fn create_primary_load(&self, title: &str) -> Result<LoadCaseId> {
+        let res = self.inner.invoke(
+            "CreateNewPrimaryLoad",
+            &[InvokeArg::In(ComValue::String(title.to_string()))],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("CreateNewPrimaryLoad")?)?;
+        Ok(LoadCaseId(id))
+    }
+
+    /// Creates a new load combination case with `title` and explicit `combo_id`.
+    #[doc(alias = "CreateNewLoadCombination")]
+    pub fn create_load_combination(
+        &self,
+        title: &str,
+        combo_id: impl Into<LoadCaseId>,
+    ) -> Result<LoadCaseId> {
+        let res = self.inner.invoke(
+            "CreateNewLoadCombination",
+            &[
+                InvokeArg::In(ComValue::String(title.to_string())),
+                InvokeArg::In(ComValue::I32(combo_id.into().get())),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("CreateNewLoadCombination")?)?;
+        Ok(LoadCaseId(id))
+    }
+
+    /// Activates `load_case` so subsequent `add_*` calls target it.
+    #[doc(alias = "SetLoadActive")]
+    pub fn set_load_active(&self, load_case: impl Into<LoadCaseId>) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetLoadActive",
+            &[InvokeArg::In(ComValue::I32(load_case.into().get()))],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Adds self-weight along `direction` with multiplier `factor` to the active load case.
+    #[doc(alias = "AddSelfWeightInXYZ")]
+    pub fn add_self_weight(&self, direction: GlobalAxis, factor: f64) -> Result<()> {
+        let res = self.inner.invoke(
+            "AddSelfWeightInXYZ",
+            &[
+                InvokeArg::In(ComValue::I32(direction.as_code())),
+                InvokeArg::In(ComValue::F64(factor)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Adds a joint/nodal load `(fx, fy, fz, mx, my, mz)` to `nodes` in the active load case.
+    #[doc(alias = "AddNodalLoad")]
+    pub fn add_nodal_load(&self, nodes: &[NodeId], load: Force6) -> Result<()> {
+        let raw_nodes: Vec<i32> = nodes.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "AddNodalLoad",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_nodes)),
+                InvokeArg::In(ComValue::F64(load.fx)),
+                InvokeArg::In(ComValue::F64(load.fy)),
+                InvokeArg::In(ComValue::F64(load.fz)),
+                InvokeArg::In(ComValue::F64(load.mx)),
+                InvokeArg::In(ComValue::F64(load.my)),
+                InvokeArg::In(ComValue::F64(load.mz)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Adds a uniformly distributed force to `beams` in the active load case.
+    #[doc(alias = "AddMemberUniformForce")]
+    pub fn add_member_uniform_force(
+        &self,
+        beams: &[BeamId],
+        direction: MemberLoadDirection,
+        force: f64,
+        d1: f64,
+        d2: f64,
+        d3: f64,
+    ) -> Result<()> {
+        let raw_beams: Vec<i32> = beams.iter().map(|b| b.get()).collect();
+        let res = self.inner.invoke(
+            "AddMemberUniformForce",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_beams)),
+                InvokeArg::In(ComValue::I32(direction.as_code())),
+                InvokeArg::In(ComValue::F64(force)),
+                InvokeArg::In(ComValue::F64(d1)),
+                InvokeArg::In(ComValue::F64(d2)),
+                InvokeArg::In(ComValue::F64(d3)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Adds `load_case` with `factor` to combination `combo`.
+    #[doc(alias = "AddLoadAndFactorToCombination")]
+    pub fn add_load_and_factor_to_combination(
+        &self,
+        combo: impl Into<LoadCaseId>,
+        load_case: impl Into<LoadCaseId>,
+        factor: f64,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "AddLoadAndFactorToCombination",
+            &[
+                InvokeArg::In(ComValue::I32(combo.into().get())),
+                InvokeArg::In(ComValue::I32(load_case.into().get())),
+                InvokeArg::In(ComValue::F64(factor)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Creates a load envelope with `envelope` ID, `kind`, and member `load_cases`.
+    #[doc(alias = "CreateLoadEnvelop")]
+    pub fn create_load_envelope(
+        &self,
+        envelope: impl Into<EnvelopeId>,
+        kind: EnvelopeType,
+        load_cases: &[LoadCaseId],
+    ) -> Result<()> {
+        let raw_cases: Vec<i32> = load_cases.iter().map(|c| c.get()).collect();
+        let kind_code = match kind {
+            EnvelopeType::None => 0,
+            EnvelopeType::Stress => 1,
+            EnvelopeType::Serviceability => 2,
+            EnvelopeType::Column => 3,
+            EnvelopeType::Connection => 4,
+            EnvelopeType::Strength => 5,
+            EnvelopeType::Temporary => 6,
+            EnvelopeType::Unknown(code) => code,
+        };
+        let res = self.inner.invoke(
+            "CreateLoadEnvelop",
+            &[
+                InvokeArg::In(ComValue::I32(envelope.into().get())),
+                InvokeArg::In(ComValue::I32(kind_code)),
+                InvokeArg::In(ComValue::I32Array(raw_cases)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
     }
 }
 
@@ -351,6 +502,109 @@ mod tests {
                 ..
             })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn creates_and_assigns_loads_and_combinations() -> Result<()> {
+        let load_mock = MockObject::new("OSLoad");
+        load_mock.push_response(
+            "CreateNewPrimaryLoad",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
+            "SetLoadActive",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
+            "AddSelfWeightInXYZ",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.set_handler("AddNodalLoad", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::In(ComValue::I32Array(nodes)),
+                    InvokeArg::In(ComValue::F64(_)),
+                    InvokeArg::In(ComValue::F64(_)),
+                    InvokeArg::In(ComValue::F64(_)),
+                    InvokeArg::In(ComValue::F64(_)),
+                    InvokeArg::In(ComValue::F64(_)),
+                    InvokeArg::In(ComValue::F64(_)),
+                ] if *nodes == [2, 3]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            })
+        })?;
+        load_mock.push_response(
+            "AddMemberUniformForce",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
+            "CreateNewLoadCombination",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(101),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
+            "AddLoadAndFactorToCombination",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+        load_mock.push_response(
+            "CreateLoadEnvelop",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_load(&load_mock)?;
+        let load = staad.load()?;
+
+        let dl = load.create_primary_load("DEAD")?;
+        assert_eq!(dl, LoadCaseId(1));
+        load.set_load_active(dl)?;
+        load.add_self_weight(GlobalAxis::Y, -1.0)?;
+        load.add_nodal_load(
+            &[NodeId(2), NodeId(3)],
+            Force6 {
+                fx: 0.0,
+                fy: -25.0,
+                fz: 0.0,
+                mx: 0.0,
+                my: 0.0,
+                mz: 0.0,
+            },
+        )?;
+        load.add_member_uniform_force(
+            &[BeamId(1)],
+            MemberLoadDirection::GlobalY,
+            -12.5,
+            0.0,
+            0.0,
+            0.0,
+        )?;
+        let combo = load.create_load_combination("1.5DL", 101)?;
+        load.add_load_and_factor_to_combination(combo, dl, 1.5)?;
+        load.create_load_envelope(1, EnvelopeType::Strength, &[combo])?;
         Ok(())
     }
 }

@@ -31,8 +31,8 @@ pub use transport::{
 pub use types::{
     AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, BeamId, BeamIncidence,
     BeamSectionProperties, BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails,
-    EnvelopeId, EnvelopeType, Force6, ForceUnit, GroupType, LengthUnit, LoadCaseId, LoadType,
-    MemberEnd, MemberEndForces, MinMaxExtrema, MomentDirection, NodeDisplacements, NodeId, PlateId,
-    PlateIncidence, Point3, PrintOption, ShearDirection, SupportId, SupportInfo, SupportReactions,
-    SupportType,
+    EnvelopeId, EnvelopeType, Force6, ForceUnit, GlobalAxis, GroupType, LengthUnit, LoadCaseId,
+    LoadType, MemberEnd, MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection,
+    NodeDisplacements, NodeId, PlateId, PlateIncidence, Point3, PrintOption, ShearDirection,
+    SupportId, SupportInfo, SupportReactions, SupportType,
 };
