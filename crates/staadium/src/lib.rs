@@ -2,4 +2,4 @@
 
 #![forbid(unsafe_code)]
 
-pub use staadium_core as core;
+pub use staadium_core::*;
