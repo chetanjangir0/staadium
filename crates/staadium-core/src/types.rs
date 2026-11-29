@@ -801,3 +801,71 @@ impl GroupType {
         }
     }
 }
+
+/// Strongly typed support definition reference ID returned by `CreateSupport*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct SupportId(pub i32);
+
+impl SupportId {
+    /// Returns the raw integer support definition ID.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for SupportId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<SupportId> for i32 {
+    fn from(value: SupportId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for SupportId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Output print option passed to `Command::perform_analysis` and related commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PrintOption {
+    /// `0` — No print.
+    None,
+    /// `1` — Print load data.
+    LoadData,
+    /// `2` — Print statics check.
+    StaticsCheck,
+    /// `3` — Print statics load.
+    StaticsLoad,
+    /// `4` — Print mode shapes.
+    ModeShapes,
+    /// `5` — Print both.
+    Both,
+    /// `6` — Print all.
+    All,
+}
+
+impl PrintOption {
+    /// Converts to the `OpenSTAAD` integer print option code (`0..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::LoadData => 1,
+            Self::StaticsCheck => 2,
+            Self::StaticsLoad => 3,
+            Self::ModeShapes => 4,
+            Self::Both => 5,
+            Self::All => 6,
+        }
+    }
+}

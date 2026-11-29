@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod client;
+pub mod command;
 pub mod error;
 pub mod geometry;
 mod helpers;
@@ -17,6 +18,7 @@ pub mod transport;
 pub mod types;
 
 pub use client::Staadium;
+pub use command::Command;
 pub use error::{Error, OpenStaadErrorKind, Result};
 pub use geometry::Geometry;
 pub use load::Load;
@@ -31,5 +33,6 @@ pub use types::{
     BeamSectionProperties, BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails,
     EnvelopeId, EnvelopeType, Force6, ForceUnit, GroupType, LengthUnit, LoadCaseId, LoadType,
     MemberEnd, MemberEndForces, MinMaxExtrema, MomentDirection, NodeDisplacements, NodeId, PlateId,
-    PlateIncidence, Point3, ShearDirection, SupportInfo, SupportReactions, SupportType,
+    PlateIncidence, Point3, PrintOption, ShearDirection, SupportId, SupportInfo, SupportReactions,
+    SupportType,
 };

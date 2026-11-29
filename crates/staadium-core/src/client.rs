@@ -3,6 +3,7 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+use crate::command::Command;
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
 use crate::helpers::{check_optional_status, query_unit_bstr};
@@ -102,6 +103,13 @@ impl Staadium {
     pub fn support(&self) -> Result<Support> {
         let obj = self.root.get_property("Support")?.into_object("Support")?;
         Ok(Support::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Command` sub-object wrapper (`staad.Command`).
+    #[doc(alias = "Command")]
+    pub fn command(&self) -> Result<Command> {
+        let obj = self.root.get_property("Command")?.into_object("Command")?;
+        Ok(Command::new(obj))
     }
 
     /// Returns the active input force unit for the open model.
