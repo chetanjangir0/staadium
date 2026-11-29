@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 
 use crate::error::{Error, Result};
+use crate::geometry::Geometry;
 use crate::transport::{ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{AppVersion, BaseUnit};
 
@@ -53,6 +54,16 @@ impl Staadium {
     #[must_use]
     pub fn root_object(&self) -> &Rc<dyn ComObject> {
         &self.root
+    }
+
+    /// Returns the `OpenSTAAD` `Geometry` sub-object wrapper (`staad.Geometry`).
+    #[doc(alias = "Geometry")]
+    pub fn geometry(&self) -> Result<Geometry> {
+        let obj = self
+            .root
+            .get_property("Geometry")?
+            .into_object("Geometry")?;
+        Ok(Geometry::new(obj))
     }
 
     /// Opens the specified `.std` file in the connected `STAAD.Pro` session.
