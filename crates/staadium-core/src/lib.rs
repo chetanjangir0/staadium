@@ -33,6 +33,7 @@ pub use types::{
     BeamSectionProperties, BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails,
     EnvelopeId, EnvelopeType, Force6, ForceUnit, GlobalAxis, GroupType, LengthUnit, LoadCaseId,
     LoadType, MemberEnd, MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection,
-    NodeDisplacements, NodeId, PlateId, PlateIncidence, Point3, PrintOption, ShearDirection,
-    SupportId, SupportInfo, SupportReactions, SupportType,
+    NodeDisplacements, NodeId, PlateId, PlateIncidence, Point3, PrintOption, ProfileSpecType,
+    PropertyId, SectionCountry, ShearDirection, SupportId, SupportInfo, SupportReactions,
+    SupportType,
 };

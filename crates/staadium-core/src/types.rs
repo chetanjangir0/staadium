@@ -935,3 +935,124 @@ impl MemberLoadDirection {
         }
     }
 }
+
+/// Strongly typed section/thickness property definition ID returned by `Create*Property*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct PropertyId(pub i32);
+
+impl PropertyId {
+    /// Returns the raw integer property ID.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for PropertyId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<PropertyId> for i32 {
+    fn from(value: PropertyId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for PropertyId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Country/database code passed to `Property::create_beam_property_from_table`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SectionCountry {
+    /// `1` — American (AISC).
+    American,
+    /// `2` — Australian.
+    Australian,
+    /// `3` — British.
+    British,
+    /// `4` — Canadian.
+    Canadian,
+    /// `5` — Chinese.
+    Chinese,
+    /// `6` — Dutch.
+    Dutch,
+    /// `7` — European.
+    European,
+    /// `8` — French.
+    French,
+    /// `9` — German.
+    German,
+    /// `10` — Indian (IS).
+    Indian,
+    /// `11` — Japanese.
+    Japanese,
+    /// `12` — Russian.
+    Russian,
+    /// `13` — South African.
+    SouthAfrican,
+    /// `14` — Spanish.
+    Spanish,
+    /// Any other country/database code supported by `STAAD.Pro` (e.g. `15..=37`).
+    Other(i32),
+}
+
+impl SectionCountry {
+    /// Converts to the `OpenSTAAD` integer country/database code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::American => 1,
+            Self::Australian => 2,
+            Self::British => 3,
+            Self::Canadian => 4,
+            Self::Chinese => 5,
+            Self::Dutch => 6,
+            Self::European => 7,
+            Self::French => 8,
+            Self::German => 9,
+            Self::Indian => 10,
+            Self::Japanese => 11,
+            Self::Russian => 12,
+            Self::SouthAfrican => 13,
+            Self::Spanish => 14,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Profile specification type passed to `Property::create_beam_property_from_table`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ProfileSpecType {
+    /// `0` — Standard (`ST`).
+    Standard,
+    /// `2` — Double profile (`D`).
+    Double,
+    /// `5` — Tee section cut from I-shape (`T`).
+    Tee,
+    /// Any other specification code.
+    Other(i32),
+}
+
+impl ProfileSpecType {
+    /// Converts to the `OpenSTAAD` integer specification code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Standard => 0,
+            Self::Double => 2,
+            Self::Tee => 5,
+            Self::Other(code) => code,
+        }
+    }
+}
