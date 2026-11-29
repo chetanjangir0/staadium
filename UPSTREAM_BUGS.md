@@ -1,0 +1,112 @@
+# Upstream `openstaadpy` Bug Log
+
+Confirmed discrepancies and wrapper bugs discovered in Bentley Systems' [`openstaadpy`](https://github.com/BentleySystems/openstaadpy) while porting to **Staadium**. Staadium implements the true OpenSTAAD COM contract and does **not** reproduce upstream Python wrapper bugs.
+
+---
+
+# [bug] openstaadpy: `GetEnvelopeIDs` / `GetLoadListfromLoadEnvelope` return the status code instead of the load-case array
+
+**Label:** bug
+
+**Posted:** Bentley Communities — <https://bentleysystems.service-now.com/community?id=community_question&sys_id=b0bf0a84879cdb50cbbf0fa6cebb35c1>
+
+## Versions
+- openstaadpy **26.0.1.14**
+- STAAD.Pro **26.00.01.491** (OpenSTAAD 26)
+- Python 3.13, Windows 11
+
+## Summary
+Two load-envelope getters in `os_analytical/osload.py` build and pass their
+pre-sized `[out] VARIANT` SAFEARRAY correctly, but then **return the integer
+status code instead of the filled array**. As a result:
+- `Load.GetEnvelopeIDs()` returns a bare scalar instead of the list of envelope IDs.
+- `Load.GetLoadListfromLoadEnvelope(envNo)` raises `TypeError: 'int' object is not iterable`.
+
+`Load.GetEnvelopeCount()` and `Load.GetLoadEnvelopeDetails()` (plain `long&`
+out-params) work correctly, which confirms STAAD itself is returning the data —
+only these two array wrappers discard it.
+
+## Steps to reproduce
+Open a model that defines at least one load envelope (e.g. two envelopes, a
+Strength envelope with 49 primary/combination cases and a Serviceability
+envelope with 25), then:
+
+```python
+from openstaadpy import os_analytical
+s = os_analytical.connect()
+
+print(s.Load.GetEnvelopeCount())            # 2                 (correct)
+print(s.Load.GetLoadEnvelopeDetails(1))     # (5, 49)           (correct: type, n_cases)
+print(s.Load.GetEnvelopeIDs())              # 1                 (WRONG: expected [1, 2])
+print(s.Load.GetLoadListfromLoadEnvelope(1))# TypeError inside the wrapper
+```
+
+## Expected vs actual
+| Call | Expected | Actual |
+|---|---|---|
+| `GetEnvelopeIDs()` | `[1, 2]` | `1` (scalar status code) |
+| `GetLoadListfromLoadEnvelope(1)` | `[1001, 1002, …, 1049]` | `TypeError: 'int' object is not iterable` |
+
+## Error message
+```
+TypeError: 'int' object is not iterable
+  at list(retval)  in GetLoadListfromLoadEnvelope
+```
+
+## Root cause
+In `os_analytical/osload.py`, both methods mirror the working array getters
+(`GetPrimaryLoadCaseNumbers`, `GetLoadCombinationCaseNumbers`) in how they
+allocate the VARIANT array, but return the wrong value at the end:
+
+```python
+# GetEnvelopeIDs (current)
+retVal = self._load.GetEnvelopeIDs(EnvelopeIdList)
+if retVal < 0:
+    raise_os_error_if_error_code(retVal)
+return retVal                       # <-- returns status code, not EnvelopeIdList[0]
+```
+```python
+# GetLoadListfromLoadEnvelope (current)
+retval = self._load.GetLoadListfromLoadEnvelope(EnvNo, LoadCaseList)
+if retval < 0:
+    raise_os_error_if_error_code(retval)
+if retval <= 0:
+    return []
+return list(retval)                 # <-- list(int) -> TypeError
+```
+
+Compare the working `GetPrimaryLoadCaseNumbers`, which returns
+`list(primaryLoadCaseIdArray[0])` — the filled array, not `retVal`.
+
+## Proposed fix
+```python
+# GetEnvelopeIDs
+-    return retVal
++    return list(EnvelopeIdList[0])
+```
+```python
+# GetLoadListfromLoadEnvelope
+-    if retval <= 0:
+-        return []
+-    return list(retval)
++    return list(LoadCaseList[0])
+```
+(The empty-envelope case falls out naturally: `GetLoadEnvelopeDetails` reports
+0 cases, the array is empty, and `list(LoadCaseList[0])` is `[]`.)
+
+Verified: reading `LoadCaseList[0]` / `EnvelopeIdList[0]` after the call returns
+the correct arrays — the underlying OpenSTAAD COM call is filling them; only the
+Python return statement is wrong.
+
+## Impact
+Any code that reads load envelopes through openstaadpy cannot enumerate
+envelopes or get their load cases — it either gets a meaningless scalar or
+crashes. Envelope-driven post-processing (design checks, result extraction per
+envelope) is blocked. Workaround today is to drop to `comtypes` and read the
+pre-sized SAFEARRAY by reference, which is what the fix above makes unnecessary.
+
+## Minor, related (optional)
+`GetPrimaryLoadCaseNumbers` returns `list(...[0])` while
+`GetLoadCombinationCaseNumbers` returns the bare `...[0]` (a COM array, not a
+`list`). Not a bug, but wrapping both in `list(...)` would make the return types
+consistent.

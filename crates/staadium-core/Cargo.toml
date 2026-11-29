@@ -1,0 +1,19 @@
+[package]
+name = "staadium-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Pure-Rust core types, transport seam, and safe OpenSTAAD wrappers"
+
+[features]
+default = []
+serde = ["dep:serde"]
+mock = []
+
+[dependencies]
+serde = { workspace = true, optional = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

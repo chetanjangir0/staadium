@@ -1,0 +1,21 @@
+[package]
+name = "staadium"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description.workspace = true
+
+[features]
+default = []
+serde = ["staadium-core/serde"]
+mock = ["staadium-core/mock"]
+
+[dependencies]
+staadium-core = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+staadium-com = { workspace = true }
+
+[lints]
+workspace = true
