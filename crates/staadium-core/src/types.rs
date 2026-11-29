@@ -130,3 +130,208 @@ impl fmt::Display for AppVersion {
         )
     }
 }
+
+/// Strongly typed load case identifier (primary, combination, or reference load case).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct LoadCaseId(pub i32);
+
+impl LoadCaseId {
+    /// Returns the raw integer load case number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for LoadCaseId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<LoadCaseId> for i32 {
+    fn from(value: LoadCaseId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for LoadCaseId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Strongly typed load envelope identifier in a STAAD model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct EnvelopeId(pub i32);
+
+impl EnvelopeId {
+    /// Returns the raw integer load envelope number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for EnvelopeId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<EnvelopeId> for i32 {
+    fn from(value: EnvelopeId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for EnvelopeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Load envelope classification returned by `GetLoadEnvelopeDetails`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum EnvelopeType {
+    /// `0` — None / unspecified.
+    None,
+    /// `1` — Stress envelope.
+    Stress,
+    /// `2` — Serviceability envelope.
+    Serviceability,
+    /// `3` — Column envelope.
+    Column,
+    /// `4` — Connection envelope.
+    Connection,
+    /// `5` — Strength envelope.
+    Strength,
+    /// `6` — Temporary envelope.
+    Temporary,
+    /// Any unrecognized envelope type code.
+    Unknown(i32),
+}
+
+impl EnvelopeType {
+    /// Maps a raw `OpenSTAAD` integer envelope type code to [`EnvelopeType`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::None,
+            1 => Self::Stress,
+            2 => Self::Serviceability,
+            3 => Self::Column,
+            4 => Self::Connection,
+            5 => Self::Strength,
+            6 => Self::Temporary,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Metadata for a load envelope returned by `GetLoadEnvelopeDetails`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EnvelopeDetails {
+    /// Envelope category (`Strength`, `Serviceability`, etc.).
+    pub kind: EnvelopeType,
+    /// Number of load cases referenced by this envelope.
+    pub case_count: usize,
+}
+
+/// Primary load case category returned by `GetLoadType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum LoadType {
+    /// `0` — Dead.
+    Dead,
+    /// `1` — Live.
+    Live,
+    /// `2` — Roof Live.
+    RoofLive,
+    /// `3` — Wind.
+    Wind,
+    /// `4` — Seismic-H.
+    SeismicH,
+    /// `5` — Seismic-V.
+    SeismicV,
+    /// `6` — Snow.
+    Snow,
+    /// `7` — Fluids.
+    Fluids,
+    /// `8` — Soil.
+    Soil,
+    /// `9` — Rain.
+    Rain,
+    /// `10` — Ponding.
+    Ponding,
+    /// `11` — Dust.
+    Dust,
+    /// `12` — Traffic.
+    Traffic,
+    /// `13` — Temperature.
+    Temperature,
+    /// `14` — Imperfection.
+    Imperfection,
+    /// `15` — Accidental.
+    Accidental,
+    /// `16` — Flood.
+    Flood,
+    /// `17` — Ice.
+    Ice,
+    /// `18` — Wind Ice.
+    WindIce,
+    /// `19` — Crane Hook.
+    CraneHook,
+    /// `20` — Mass.
+    Mass,
+    /// `21` — Gravity.
+    Gravity,
+    /// `22` — Push.
+    Push,
+    /// `23` — None.
+    None,
+    /// Any unrecognized primary load type code.
+    Unknown(i32),
+}
+
+impl LoadType {
+    /// Maps a raw `OpenSTAAD` integer load type code to [`LoadType`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::Dead,
+            1 => Self::Live,
+            2 => Self::RoofLive,
+            3 => Self::Wind,
+            4 => Self::SeismicH,
+            5 => Self::SeismicV,
+            6 => Self::Snow,
+            7 => Self::Fluids,
+            8 => Self::Soil,
+            9 => Self::Rain,
+            10 => Self::Ponding,
+            11 => Self::Dust,
+            12 => Self::Traffic,
+            13 => Self::Temperature,
+            14 => Self::Imperfection,
+            15 => Self::Accidental,
+            16 => Self::Flood,
+            17 => Self::Ice,
+            18 => Self::WindIce,
+            19 => Self::CraneHook,
+            20 => Self::Mass,
+            21 => Self::Gravity,
+            22 => Self::Push,
+            23 => Self::None,
+            other => Self::Unknown(other),
+        }
+    }
+}

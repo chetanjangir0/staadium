@@ -6,6 +6,8 @@
 pub mod client;
 pub mod error;
 pub mod geometry;
+mod helpers;
+pub mod load;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod transport;
@@ -14,7 +16,11 @@ pub mod types;
 pub use client::Staadium;
 pub use error::{Error, OpenStaadErrorKind, Result};
 pub use geometry::Geometry;
+pub use load::Load;
 pub use transport::{
     ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, InvokeResult, ScalarOutKind,
 };
-pub use types::{AppVersion, BaseUnit, BeamId, BeamIncidence, NodeId, Point3};
+pub use types::{
+    AppVersion, BaseUnit, BeamId, BeamIncidence, EnvelopeDetails, EnvelopeId, EnvelopeType,
+    LoadCaseId, LoadType, NodeId, Point3,
+};

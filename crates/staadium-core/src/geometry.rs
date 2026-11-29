@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
-use crate::error::{Error, Result};
-use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
+use crate::error::Result;
+use crate::helpers::{check_optional_status, query_count, query_presized_i32_list};
+use crate::transport::{ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{BeamId, BeamIncidence, NodeId, Point3};
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
@@ -19,55 +20,16 @@ impl Geometry {
         Self { inner }
     }
 
-    fn check_optional_status(value: &ComValue) -> Result<()> {
-        if let ComValue::I32(code) = value {
-            Error::check_status(*code)?;
-        }
-        Ok(())
-    }
-
-    fn query_count(&self, method: &'static str) -> Result<usize> {
-        let res = self.inner.invoke(method, &[])?;
-        let count = res.return_value.as_i32(method)?;
-        let non_negative = Error::check_status(count)?;
-        usize::try_from(non_negative).map_err(|_| Error::TypeMismatch {
-            operation: method,
-            expected: "non-negative count",
-            actual: non_negative.to_string(),
-        })
-    }
-
-    fn query_id_list(
-        &self,
-        count_method: &'static str,
-        list_method: &'static str,
-    ) -> Result<Vec<i32>> {
-        let count = self.query_count(count_method)?;
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let res = self.inner.invoke(
-            list_method,
-            &[InvokeArg::OutArray {
-                kind: ArrayOutKind::I32,
-                len: count,
-            }],
-        )?;
-        Self::check_optional_status(&res.return_value)?;
-        let (_, mut outs) = res.into_out_values(list_method, 1)?;
-        outs.remove(0).into_i32_array(list_method)
-    }
-
     /// Returns the total number of nodes in the active STAAD model.
     #[doc(alias = "GetNodeCount")]
     pub fn node_count(&self) -> Result<usize> {
-        self.query_count("GetNodeCount")
+        query_count(&*self.inner, "GetNodeCount")
     }
 
     /// Returns all node identifiers in the active STAAD model.
     #[doc(alias = "GetNodeList")]
     pub fn node_ids(&self) -> Result<Vec<NodeId>> {
-        self.query_id_list("GetNodeCount", "GetNodeList")
+        query_presized_i32_list(&*self.inner, "GetNodeCount", "GetNodeList")
             .map(|ids| ids.into_iter().map(NodeId).collect())
     }
 
@@ -84,7 +46,7 @@ impl Geometry {
                 InvokeArg::OutScalar(ScalarOutKind::F64),
             ],
         )?;
-        Self::check_optional_status(&res.return_value)?;
+        check_optional_status(&res.return_value)?;
         let (_, outs) = res.into_out_values("GetNodeCoordinates", 3)?;
         Ok(Point3::new(
             outs[0].as_f64("GetNodeCoordinates")?,
@@ -96,13 +58,13 @@ impl Geometry {
     /// Returns the total number of beams/members in the active STAAD model.
     #[doc(alias = "GetMemberCount")]
     pub fn beam_count(&self) -> Result<usize> {
-        self.query_count("GetMemberCount")
+        query_count(&*self.inner, "GetMemberCount")
     }
 
     /// Returns all beam/member identifiers in the active STAAD model.
     #[doc(alias = "GetBeamList")]
     pub fn beam_ids(&self) -> Result<Vec<BeamId>> {
-        self.query_id_list("GetMemberCount", "GetBeamList")
+        query_presized_i32_list(&*self.inner, "GetMemberCount", "GetBeamList")
             .map(|ids| ids.into_iter().map(BeamId).collect())
     }
 
@@ -118,7 +80,7 @@ impl Geometry {
                 InvokeArg::OutScalar(ScalarOutKind::I32),
             ],
         )?;
-        Self::check_optional_status(&res.return_value)?;
+        check_optional_status(&res.return_value)?;
         let (_, outs) = res.into_out_values("GetMemberIncidence", 2)?;
         Ok(BeamIncidence {
             start: NodeId(outs[0].as_i32("GetMemberIncidence")?),
@@ -131,9 +93,9 @@ impl Geometry {
 mod tests {
     use super::*;
     use crate::client::Staadium;
-    use crate::error::OpenStaadErrorKind;
+    use crate::error::{Error, OpenStaadErrorKind};
     use crate::mock::{MockObject, MockTransport};
-    use crate::transport::InvokeResult;
+    use crate::transport::{ArrayOutKind, InvokeResult};
 
     fn setup_staad_with_geometry(geom: &Rc<MockObject>) -> Result<Staadium> {
         let root = MockObject::new("OSRoot");
