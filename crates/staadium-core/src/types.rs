@@ -1426,3 +1426,47 @@ pub struct MemberDesignParameter {
     /// Code default value, if provided.
     pub default: Option<DesignParameterValue>,
 }
+
+/// Summary job metadata retrieved/updated via `GetShortJobInfo` / `SetShortJobInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ShortJobInfo {
+    /// Name of the project or job.
+    pub job_name: String,
+    /// Job identifier string.
+    pub job_id: String,
+    /// Job status string (e.g. `"In Progress"`).
+    pub job_status: String,
+}
+
+/// Full 13-field project/job metadata retrieved/updated via `GetFullJobInfo` / `SetFullJobInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FullJobInfo {
+    /// Job name.
+    pub job_name: String,
+    /// Client name.
+    pub job_client: String,
+    /// Engineer name.
+    pub engineer_name: String,
+    /// Engineer date string.
+    pub engineer_date: String,
+    /// Job number.
+    pub job_number: String,
+    /// Revision identifier.
+    pub revision: String,
+    /// Part name.
+    pub part_name: String,
+    /// Reference string.
+    pub reference: String,
+    /// Checker name.
+    pub checker_name: String,
+    /// Checker date string.
+    pub checker_date: String,
+    /// Approver name.
+    pub approver_name: String,
+    /// Approval date string.
+    pub approval_date: String,
+    /// Additional job comments.
+    pub comments: String,
+}

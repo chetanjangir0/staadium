@@ -49,7 +49,7 @@ This file tracks the exact upstream snapshot of Bentley Systems' [`openstaadpy`]
 
 | Upstream Module & Class | Staadium File | Status | Ported / Total | Notes |
 |---|---|---|---|---|
-| `openstaadroot.py` (`OSRoot`) | [client.rs](crates/staadium-core/src/client.rs) | Partial | 18 / 33 | Plus 7 / 9 sub-object accessors (`Geometry`, `Load`, `Design`, `Output`, `Property`, `Support`, `Command`) and `connect*` / `open_file*` / `launch_new*` |
+| `openstaadroot.py` (`OSRoot`) | [client.rs](crates/staadium-core/src/client.rs) | Methods Complete | 33 / 33 | Plus 7 / 9 sub-object accessors (`Geometry`, `Load`, `Design`, `Output`, `Property`, `Support`, `Command`) and `connect*` / `open_file*` / `launch_new*` |
 | `oscommand.py` (`OSCommand`) | [command.rs](crates/staadium-core/src/command.rs) | Complete | 17 / 17 | Analysis, steel design, diaphragm, soft story, irregularities, delete commands |
 | `osdesign.py` (`OSDesign`) | [design.rs](crates/staadium-core/src/design.rs) | Complete | 6 / 6 | Design briefs, commands, groups, `StaadPro.MembSteelDgnParams` |
 | `osgeometry.py` (`OSGeometry`) | [geometry.rs](crates/staadium-core/src/geometry.rs) | Partial | 34 / 145 | Nodes, beams, plates, selection, connectivity, groups |
@@ -59,17 +59,16 @@ This file tracks the exact upstream snapshot of Bentley Systems' [`openstaadpy`]
 | `ossupport.py` (`OSSupport`) | [support.rs](crates/staadium-core/src/support.rs) | Partial | 11 / 38 | Support queries, fixed/pinned/fixed-but creation, node & entity-list assignment |
 | `ostable.py` (`OSTable`) | — | Not Started | 0 / 24 | Report/table creation, cell editing, formatting |
 | `osview.py` (`OSView`) | — | Not Started | 0 / 68 | Viewport camera, visibility, view selection, image export |
-| **Total** | | | **130 / 759** | Public COM wrapper methods across the 10 `os_analytical` classes |
+| **Total** | | | **145 / 759** | Public COM wrapper methods across the 10 `os_analytical` classes |
 
 ## Ported Method Mapping by Module
 
 All ported Rust methods carry `#[doc(alias = "<OpenSTAADName>")]` so Rustdoc and code searches resolve directly to the upstream COM method.
 
-### `OSRoot` (`openstaadroot.py` -> `crates/staadium-core/src/client.rs`, 18 / 33 + 7 sub-objects)
+### `OSRoot` (`openstaadroot.py` -> `crates/staadium-core/src/client.rs`, 33 / 33 methods + 7 / 9 sub-objects)
 
 - **Sub-objects wired:** `Geometry` -> `geometry`, `Load` -> `load`, `Design` -> `design`, `Output` -> `output`, `Property` -> `property`, `Support` -> `support`, `Command` -> `command` (`Table` and `View` pending).
-- **Ported methods:** `Quit` -> `quit`, `OpenSTAADFile` -> `open_staad_file`, `NewSTAADFile` -> `new_staad_file`, `CloseSTAADFile` -> `close_staad_file`, `GetAnalysisStatus` -> `analysis_status`, `GetApplicationVersion` -> `application_version`, `GetBaseUnit` -> `base_unit`, `GetInputUnitForForce` -> `input_unit_for_force`, `GetInputUnitForLength` -> `input_unit_for_length`, `GetSTAADFile` -> `staad_file`, `GetSTAADFileFolder` -> `staad_file_folder`, `SetInputUnits` -> `set_input_units`, `Analyze` -> `analyze`, `AnalyzeEx` -> `analyze_ex`, `SaveModel` -> `save_model`, `IsAnalyzing` -> `is_analyzing`, `UpdateStructure` -> `update_structure`, `SetSilentMode` -> `set_silent_mode`.
-- **Remaining (15):** `SetInputUnitForForce`, `SetInputUnitForLength`, `ShowApplication`, `GetProcessHandle`, `GetProcessId`, `GetMainWindowHandle`, `GetShortJobInfo`, `SetShortJobInfo`, `AnalyzeModel`, `GetErrorMessage`, `IsPhysicalModel`, `GetFullJobInfo`, `GetAnalysisErrorMessages`, `GetAnalysisWarningMessages`, `SetFullJobInfo`.
+- **Ported methods (33 / 33):** `Quit` -> `quit`, `OpenSTAADFile` -> `open_staad_file`, `NewSTAADFile` -> `new_staad_file`, `CloseSTAADFile` -> `close_staad_file`, `GetAnalysisStatus` -> `analysis_status`, `GetApplicationVersion` -> `application_version`, `GetBaseUnit` -> `base_unit`, `GetInputUnitForForce` -> `input_unit_for_force`, `GetInputUnitForLength` -> `input_unit_for_length`, `GetSTAADFile` -> `staad_file`, `GetSTAADFileFolder` -> `staad_file_folder`, `SetInputUnitForForce` -> `set_input_unit_for_force`, `SetInputUnitForLength` -> `set_input_unit_for_length`, `SetInputUnits` -> `set_input_units`, `ShowApplication` -> `show_application`, `GetProcessHandle` -> `process_handle`, `GetProcessId` -> `process_id`, `Analyze` -> `analyze`, `SaveModel` -> `save_model`, `IsAnalyzing` -> `is_analyzing`, `UpdateStructure` -> `update_structure`, `GetMainWindowHandle` -> `main_window_handle`, `GetShortJobInfo` -> `short_job_info`, `SetShortJobInfo` -> `set_short_job_info`, `AnalyzeModel` -> `analyze_model`, `SetSilentMode` -> `set_silent_mode`, `GetErrorMessage` -> `error_message`, `AnalyzeEx` -> `analyze_ex`, `IsPhysicalModel` -> `is_physical_model`, `GetFullJobInfo` -> `full_job_info`, `SetFullJobInfo` -> `set_full_job_info`, `GetAnalysisErrorMessages` -> `analysis_error_messages`, `GetAnalysisWarningMessages` -> `analysis_warning_messages`.
 
 ### `OSCommand` (`oscommand.py` -> `crates/staadium-core/src/command.rs`, 17 / 17 — Complete)
 

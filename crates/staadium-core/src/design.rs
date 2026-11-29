@@ -243,6 +243,7 @@ fn com_value_to_opt_string(val: ComValue) -> Option<String> {
     match val {
         ComValue::String(s) if !s.is_empty() => Some(s),
         ComValue::I32(n) => Some(n.to_string()),
+        ComValue::I64(n) => Some(n.to_string()),
         ComValue::F64(f) => Some(f.to_string()),
         ComValue::Bool(b) => Some(b.to_string()),
         ComValue::Empty
@@ -259,6 +260,7 @@ fn com_value_to_param_value(val: ComValue) -> Option<DesignParameterValue> {
     match val {
         ComValue::String(s) => Some(DesignParameterValue::Text(s)),
         ComValue::I32(n) => Some(DesignParameterValue::Integer(n)),
+        ComValue::I64(n) => i32::try_from(n).ok().map(DesignParameterValue::Integer),
         ComValue::F64(f) => Some(DesignParameterValue::Float(f)),
         ComValue::Bool(b) => Some(DesignParameterValue::Bool(b)),
         ComValue::Empty

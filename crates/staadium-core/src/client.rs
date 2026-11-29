@@ -12,9 +12,10 @@ use crate::load::Load;
 use crate::output::Output;
 use crate::property::Property;
 use crate::support::Support;
-use crate::transport::{ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
+use crate::transport::{ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
-    AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, ForceUnit, LengthUnit,
+    AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, ForceUnit, FullJobInfo, LengthUnit,
+    ShortJobInfo,
 };
 
 /// Synchronous, thread-pinned (`!Send` / `!Sync`) handle to an `OpenSTAAD` session.
@@ -206,10 +207,7 @@ impl Staadium {
     /// (or the currently active `.std` model when `model_path` is `None`).
     #[doc(alias = "GetAnalysisStatus")]
     pub fn analysis_status(&self, model_path: Option<&str>) -> Result<AnalysisStatusReport> {
-        let path = match model_path {
-            Some(p) => p.to_string(),
-            None => self.staad_file(true)?,
-        };
+        let path = self.resolve_model_path(model_path)?;
         let res = self.root.invoke(
             "GetAnalysisStatus",
             &[
@@ -230,6 +228,66 @@ impl Staadium {
             errors: outs[1].as_i32("GetAnalysisStatus")?,
             cpu_time_secs: outs[2].as_f64("GetAnalysisStatus")?,
         })
+    }
+
+    /// Runs analysis on the active `.std` model without extra options (`AnalyzeModel`).
+    #[doc(alias = "AnalyzeModel")]
+    pub fn analyze_model(&self) -> Result<()> {
+        self.root.invoke("AnalyzeModel", &[])?;
+        Ok(())
+    }
+
+    /// Retrieves analysis error messages from the `.anl` / log file for `model_path`
+    /// (or the currently open model when `None`). Returns an empty vector if there are zero errors.
+    #[doc(alias = "GetAnalysisErrorMessages")]
+    pub fn analysis_error_messages(&self, model_path: Option<&str>) -> Result<Vec<String>> {
+        self.query_analysis_messages(model_path, "GetAnalysisErrorMessages", |r| r.errors)
+    }
+
+    /// Retrieves analysis warning messages from the `.anl` file for `model_path`
+    /// (or the currently open model when `None`). Returns an empty vector if there are zero warnings.
+    #[doc(alias = "GetAnalysisWarningMessages")]
+    pub fn analysis_warning_messages(&self, model_path: Option<&str>) -> Result<Vec<String>> {
+        self.query_analysis_messages(model_path, "GetAnalysisWarningMessages", |r| r.warnings)
+    }
+
+    fn resolve_model_path(&self, model_path: Option<&str>) -> Result<String> {
+        match model_path {
+            Some(p) => Ok(p.to_string()),
+            None => self.staad_file(true),
+        }
+    }
+
+    fn query_analysis_messages(
+        &self,
+        model_path: Option<&str>,
+        method: &'static str,
+        pick_count: impl FnOnce(&AnalysisStatusReport) -> i32,
+    ) -> Result<Vec<String>> {
+        let path = self.resolve_model_path(model_path)?;
+        let report = self.analysis_status(Some(&path))?;
+        let count = pick_count(&report);
+        if count <= 0 {
+            return Ok(Vec::new());
+        }
+        let len = usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: method,
+            expected: "non-negative message count",
+            actual: count.to_string(),
+        })?;
+        let res = self.root.invoke(
+            method,
+            &[
+                InvokeArg::In(ComValue::String(path)),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::String,
+                    len,
+                },
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values(method, 1)?;
+        outs.remove(0).into_string_array(method)
     }
 
     /// Opens the specified `.std` file in the connected `STAAD.Pro` session.
@@ -269,16 +327,8 @@ impl Staadium {
                 reason: "model file path must not be empty".to_string(),
             });
         }
-        let len_code = length_unit
-            .as_code()
-            .ok_or_else(|| Error::InvalidArgument {
-                parameter: "length_unit",
-                reason: "unsupported custom LengthUnit code".to_string(),
-            })?;
-        let force_code = force_unit.as_code().ok_or_else(|| Error::InvalidArgument {
-            parameter: "force_unit",
-            reason: "unsupported custom ForceUnit code".to_string(),
-        })?;
+        let len_code = Self::length_unit_code(length_unit)?;
+        let force_code = Self::force_unit_code(force_unit)?;
         let res = self.root.invoke(
             "NewSTAADFile",
             &[
@@ -290,19 +340,33 @@ impl Staadium {
         check_com_bool_return(&res.return_value, "NewSTAADFile")
     }
 
+    /// Sets the active input force unit for the open model.
+    #[doc(alias = "SetInputUnitForForce")]
+    pub fn set_input_unit_for_force(&self, force_unit: &ForceUnit) -> Result<()> {
+        let force_code = Self::force_unit_code(force_unit)?;
+        let res = self.root.invoke(
+            "SetInputUnitForForce",
+            &[InvokeArg::In(ComValue::I32(force_code))],
+        )?;
+        check_com_bool_return(&res.return_value, "SetInputUnitForForce")
+    }
+
+    /// Sets the active input length unit for the open model.
+    #[doc(alias = "SetInputUnitForLength")]
+    pub fn set_input_unit_for_length(&self, length_unit: &LengthUnit) -> Result<()> {
+        let len_code = Self::length_unit_code(length_unit)?;
+        let res = self.root.invoke(
+            "SetInputUnitForLength",
+            &[InvokeArg::In(ComValue::I32(len_code))],
+        )?;
+        check_com_bool_return(&res.return_value, "SetInputUnitForLength")
+    }
+
     /// Sets the active input length and force units for the open model.
     #[doc(alias = "SetInputUnits")]
     pub fn set_input_units(&self, length_unit: &LengthUnit, force_unit: &ForceUnit) -> Result<()> {
-        let len_code = length_unit
-            .as_code()
-            .ok_or_else(|| Error::InvalidArgument {
-                parameter: "length_unit",
-                reason: "unsupported custom LengthUnit code".to_string(),
-            })?;
-        let force_code = force_unit.as_code().ok_or_else(|| Error::InvalidArgument {
-            parameter: "force_unit",
-            reason: "unsupported custom ForceUnit code".to_string(),
-        })?;
+        let len_code = Self::length_unit_code(length_unit)?;
+        let force_code = Self::force_unit_code(force_unit)?;
         let res = self.root.invoke(
             "SetInputUnits",
             &[
@@ -311,6 +375,20 @@ impl Staadium {
             ],
         )?;
         check_com_bool_return(&res.return_value, "SetInputUnits")
+    }
+
+    fn length_unit_code(length_unit: &LengthUnit) -> Result<i32> {
+        length_unit.as_code().ok_or_else(|| Error::InvalidArgument {
+            parameter: "length_unit",
+            reason: "unsupported custom LengthUnit code".to_string(),
+        })
+    }
+
+    fn force_unit_code(force_unit: &ForceUnit) -> Result<i32> {
+        force_unit.as_code().ok_or_else(|| Error::InvalidArgument {
+            parameter: "force_unit",
+            reason: "unsupported custom ForceUnit code".to_string(),
+        })
     }
 
     /// Closes the connected `STAAD.Pro` application instance.
@@ -381,6 +459,160 @@ impl Staadium {
                 actual: other.to_string(),
             }),
         }
+    }
+
+    /// Brings the `STAAD.Pro` application window to the foreground.
+    #[doc(alias = "ShowApplication")]
+    pub fn show_application(&self) -> Result<()> {
+        self.root.invoke("ShowApplication", &[])?;
+        Ok(())
+    }
+
+    /// Returns the current `STAAD.Pro` process handle (`HANDLE` as `i64`).
+    #[doc(alias = "GetProcessHandle")]
+    pub fn process_handle(&self) -> Result<i64> {
+        self.root
+            .invoke("GetProcessHandle", &[])?
+            .return_value
+            .as_i64("GetProcessHandle")
+    }
+
+    /// Returns the operating system process ID (`PID`) of the connected `STAAD.Pro` instance.
+    #[doc(alias = "GetProcessId")]
+    pub fn process_id(&self) -> Result<u32> {
+        let raw = self
+            .root
+            .invoke("GetProcessId", &[])?
+            .return_value
+            .as_i64("GetProcessId")?;
+        u32::try_from(raw).map_err(|_| Error::TypeMismatch {
+            operation: "GetProcessId",
+            expected: "non-negative 32-bit process ID",
+            actual: raw.to_string(),
+        })
+    }
+
+    /// Returns the main window handle (`HWND` as `i64`) of the `STAAD.Pro` application.
+    #[doc(alias = "GetMainWindowHandle")]
+    pub fn main_window_handle(&self) -> Result<i64> {
+        self.root
+            .invoke("GetMainWindowHandle", &[])?
+            .return_value
+            .as_i64("GetMainWindowHandle")
+    }
+
+    /// Returns `true` if the active model is a physical model (`STAAD.Pro` Physical Modeler).
+    #[doc(alias = "IsPhysicalModel")]
+    pub fn is_physical_model(&self) -> Result<bool> {
+        self.root
+            .invoke("IsPhysicalModel", &[])?
+            .return_value
+            .as_bool("IsPhysicalModel")
+    }
+
+    /// Returns the latest `OpenSTAAD` diagnostic error message, or `None` when empty.
+    #[doc(alias = "GetErrorMessage")]
+    pub fn error_message(&self) -> Result<Option<String>> {
+        let res = self.root.invoke("GetErrorMessage", &[])?;
+        if matches!(res.return_value, ComValue::Empty) {
+            return Ok(None);
+        }
+        let msg = res.return_value.into_string("GetErrorMessage")?;
+        if msg.trim().is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(msg))
+        }
+    }
+
+    /// Retrieves summary job metadata (`job_name`, `job_id`, `job_status`).
+    #[doc(alias = "GetShortJobInfo")]
+    pub fn short_job_info(&self) -> Result<ShortJobInfo> {
+        let res = self.root.invoke(
+            "GetShortJobInfo",
+            &[
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+            ],
+        )?;
+        let (_, mut outs) = res.into_out_values("GetShortJobInfo", 3)?;
+        Ok(ShortJobInfo {
+            job_name: outs.remove(0).into_string("GetShortJobInfo")?,
+            job_id: outs.remove(0).into_string("GetShortJobInfo")?,
+            job_status: outs.remove(0).into_string("GetShortJobInfo")?,
+        })
+    }
+
+    /// Updates summary job metadata (`job_name`, `job_id`, `job_status`).
+    #[doc(alias = "SetShortJobInfo")]
+    pub fn set_short_job_info(&self, info: &ShortJobInfo) -> Result<()> {
+        self.root.invoke(
+            "SetShortJobInfo",
+            &[
+                InvokeArg::In(ComValue::String(info.job_name.clone())),
+                InvokeArg::In(ComValue::String(info.job_id.clone())),
+                InvokeArg::In(ComValue::String(info.job_status.clone())),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Retrieves full 13-field job metadata for the active model.
+    #[doc(alias = "GetFullJobInfo")]
+    pub fn full_job_info(&self) -> Result<FullJobInfo> {
+        let out_args = vec![InvokeArg::OutScalar(ScalarOutKind::String); 13];
+        let res = self.root.invoke("GetFullJobInfo", &out_args)?;
+        let (_, mut outs) = res.into_out_values("GetFullJobInfo", 13)?;
+        let mut iter = outs.drain(..);
+        let mut next = || {
+            iter.next()
+                .ok_or(Error::TypeMismatch {
+                    operation: "GetFullJobInfo",
+                    expected: "13 string out-parameters",
+                    actual: "fewer than 13 out-parameters".to_string(),
+                })?
+                .into_string("GetFullJobInfo")
+        };
+        Ok(FullJobInfo {
+            job_name: next()?,
+            job_client: next()?,
+            engineer_name: next()?,
+            engineer_date: next()?,
+            job_number: next()?,
+            revision: next()?,
+            part_name: next()?,
+            reference: next()?,
+            checker_name: next()?,
+            checker_date: next()?,
+            approver_name: next()?,
+            approval_date: next()?,
+            comments: next()?,
+        })
+    }
+
+    /// Updates full 13-field job metadata for the active model.
+    #[doc(alias = "SetFullJobInfo")]
+    pub fn set_full_job_info(&self, info: &FullJobInfo) -> Result<()> {
+        self.root.invoke(
+            "SetFullJobInfo",
+            &[
+                InvokeArg::In(ComValue::String(info.job_name.clone())),
+                InvokeArg::In(ComValue::String(info.job_client.clone())),
+                InvokeArg::In(ComValue::String(info.engineer_name.clone())),
+                InvokeArg::In(ComValue::String(info.engineer_date.clone())),
+                InvokeArg::In(ComValue::String(info.job_number.clone())),
+                InvokeArg::In(ComValue::String(info.revision.clone())),
+                InvokeArg::In(ComValue::String(info.part_name.clone())),
+                InvokeArg::In(ComValue::String(info.reference.clone())),
+                InvokeArg::In(ComValue::String(info.checker_name.clone())),
+                InvokeArg::In(ComValue::String(info.checker_date.clone())),
+                InvokeArg::In(ComValue::String(info.approver_name.clone())),
+                InvokeArg::In(ComValue::String(info.approval_date.clone())),
+                InvokeArg::In(ComValue::String(info.comments.clone())),
+            ],
+        )?;
+        Ok(())
     }
 }
 
@@ -552,6 +784,246 @@ mod tests {
                 .is_err()
         );
         staad.set_input_units(&LengthUnit::Foot, &ForceUnit::Kilopound)?;
+        Ok(())
+    }
+
+    #[test]
+    fn sets_single_axis_input_units_and_rejects_custom() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "SetInputUnitForForce",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(-1),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "SetInputUnitForLength",
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(root);
+        let staad = Staadium::connect_with(&transport)?;
+        staad.set_input_unit_for_force(&ForceUnit::Newton)?;
+        staad.set_input_unit_for_length(&LengthUnit::Millimeter)?;
+        assert!(matches!(
+            staad.set_input_unit_for_force(&ForceUnit::Other("custom".to_string())),
+            Err(Error::InvalidArgument {
+                parameter: "force_unit",
+                ..
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn queries_process_window_and_session_flags() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "ShowApplication",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "GetProcessHandle",
+            Ok(InvokeResult {
+                return_value: ComValue::I64(0x1_0000_0240),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "GetProcessId",
+            Ok(InvokeResult {
+                return_value: ComValue::I64(i64::from(u32::MAX - 10)),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "GetMainWindowHandle",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0x0012_0400),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "IsPhysicalModel",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "AnalyzeModel",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "GetErrorMessage",
+            Ok(InvokeResult {
+                return_value: ComValue::String("   ".to_string()),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "GetErrorMessage",
+            Ok(InvokeResult {
+                return_value: ComValue::String("Named view missing".to_string()),
+                out_values: vec![],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(root);
+        let staad = Staadium::connect_with(&transport)?;
+        staad.show_application()?;
+        assert_eq!(staad.process_handle()?, 0x1_0000_0240);
+        assert_eq!(staad.process_id()?, u32::MAX - 10);
+        assert_eq!(staad.main_window_handle()?, 0x0012_0400);
+        assert!(staad.is_physical_model()?);
+        staad.analyze_model()?;
+        assert_eq!(staad.error_message()?, None);
+        assert_eq!(
+            staad.error_message()?,
+            Some("Named view missing".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reads_and_writes_short_and_full_job_info() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "GetShortJobInfo",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![
+                    ComValue::String("Bridge".to_string()),
+                    ComValue::String("J-42".to_string()),
+                    ComValue::String("In Progress".to_string()),
+                ],
+            }),
+        )?;
+        root.push_response(
+            "SetShortJobInfo",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        let full_fields: Vec<ComValue> = vec![
+            "Job",
+            "Client",
+            "Eng",
+            "2026-01-01",
+            "101",
+            "R1",
+            "Frame",
+            "Ref",
+            "Chk",
+            "2026-01-02",
+            "App",
+            "2026-01-03",
+            "Note",
+        ]
+        .into_iter()
+        .map(|s| ComValue::String(s.to_string()))
+        .collect();
+        root.push_response(
+            "GetFullJobInfo",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: full_fields,
+            }),
+        )?;
+        root.push_response(
+            "SetFullJobInfo",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(root);
+        let staad = Staadium::connect_with(&transport)?;
+
+        let short = staad.short_job_info()?;
+        assert_eq!(short.job_id, "J-42");
+        staad.set_short_job_info(&short)?;
+
+        let full = staad.full_job_info()?;
+        assert_eq!(full.engineer_name, "Eng");
+        assert_eq!(full.comments, "Note");
+        staad.set_full_job_info(&full)?;
+        Ok(())
+    }
+
+    #[test]
+    fn queries_analysis_error_and_warning_messages_with_zero_guard() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "GetSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String(r"C:\Models\frame.std".to_string())],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisStatus",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![ComValue::I32(2), ComValue::I32(0), ComValue::F64(0.5)],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisStatus",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![ComValue::I32(2), ComValue::I32(1), ComValue::F64(0.5)],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisStatus",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![ComValue::I32(2), ComValue::I32(1), ComValue::F64(0.5)],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisWarningMessages",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::StringArray(vec![
+                    "W1".to_string(),
+                    "W2".to_string(),
+                ])],
+            }),
+        )?;
+        root.push_response(
+            "GetAnalysisErrorMessages",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::StringArray(vec!["E1".to_string()])],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(Rc::clone(&root));
+        let staad = Staadium::connect_with(&transport)?;
+
+        assert_eq!(staad.analysis_error_messages(None)?, Vec::<String>::new());
+        assert_eq!(
+            staad.analysis_warning_messages(Some(r"C:\Models\frame.std"))?,
+            vec!["W1".to_string(), "W2".to_string()]
+        );
+        assert_eq!(
+            staad.analysis_error_messages(Some(r"C:\Models\frame.std"))?,
+            vec!["E1".to_string()]
+        );
         Ok(())
     }
 }

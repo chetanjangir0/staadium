@@ -62,6 +62,8 @@ pub enum ComValue {
     Bool(bool),
     /// `VT_I4` (or widened smaller integer).
     I32(i32),
+    /// `VT_I8` (or widened unsigned 32-bit integer exceeding `i32::MAX`).
+    I64(i64),
     /// `VT_R8` (or widened `VT_R4`).
     F64(f64),
     /// `VT_BSTR`.
@@ -84,6 +86,7 @@ impl fmt::Debug for ComValue {
             Self::Empty => f.write_str("Empty"),
             Self::Bool(v) => f.debug_tuple("Bool").field(v).finish(),
             Self::I32(v) => f.debug_tuple("I32").field(v).finish(),
+            Self::I64(v) => f.debug_tuple("I64").field(v).finish(),
             Self::F64(v) => f.debug_tuple("F64").field(v).finish(),
             Self::String(v) => f.debug_tuple("String").field(v).finish(),
             Self::I32Array(v) => f.debug_tuple("I32Array").field(v).finish(),
@@ -103,6 +106,7 @@ impl ComValue {
             Self::Empty => "Empty",
             Self::Bool(_) => "Bool",
             Self::I32(_) => "I32",
+            Self::I64(_) => "I64",
             Self::F64(_) => "F64",
             Self::String(_) => "String",
             Self::I32Array(_) => "I32Array",
@@ -113,12 +117,13 @@ impl ComValue {
         }
     }
 
-    /// Extracts a boolean value (also accepting `I32` where `0` is `false`),
+    /// Extracts a boolean value (also accepting integer variants where `0` is `false`),
     /// returning [`Error::TypeMismatch`] otherwise.
     pub fn as_bool(&self, operation: &'static str) -> Result<bool> {
         match self {
             Self::Bool(b) => Ok(*b),
             Self::I32(n) => Ok(*n != 0),
+            Self::I64(n) => Ok(*n != 0),
             other => Err(Error::TypeMismatch {
                 operation,
                 expected: "Bool",
@@ -127,13 +132,32 @@ impl ComValue {
         }
     }
 
-    /// Extracts an `i32`, returning [`Error::TypeMismatch`] otherwise.
+    /// Extracts an `i32` (or an `I64` within `i32` bounds), returning [`Error::TypeMismatch`]
+    /// otherwise.
     pub fn as_i32(&self, operation: &'static str) -> Result<i32> {
         match self {
             Self::I32(v) => Ok(*v),
+            Self::I64(v) => i32::try_from(*v).map_err(|_| Error::TypeMismatch {
+                operation,
+                expected: "I32",
+                actual: v.to_string(),
+            }),
             other => Err(Error::TypeMismatch {
                 operation,
                 expected: "I32",
+                actual: other.kind_name().to_string(),
+            }),
+        }
+    }
+
+    /// Extracts an `i64` (accepting `I32` promotion), returning [`Error::TypeMismatch`] otherwise.
+    pub fn as_i64(&self, operation: &'static str) -> Result<i64> {
+        match self {
+            Self::I64(v) => Ok(*v),
+            Self::I32(v) => Ok(i64::from(*v)),
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "I64",
                 actual: other.kind_name().to_string(),
             }),
         }

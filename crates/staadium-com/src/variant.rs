@@ -16,7 +16,7 @@ use windows::Win32::System::Ole::{
 use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_ARRAY, VT_BOOL, VT_BSTR, VT_BYREF,
     VT_DISPATCH, VT_EMPTY, VT_I1, VT_I2, VT_I4, VT_I8, VT_INT, VT_NULL, VT_R4, VT_R8, VT_UI1,
-    VT_UI2, VT_UI4, VT_UINT, VT_VARIANT, VariantClear, VariantInit,
+    VT_UI2, VT_UI4, VT_UI8, VT_UINT, VT_VARIANT, VariantClear, VariantInit,
 };
 use windows::core::BSTR;
 
@@ -298,6 +298,7 @@ fn com_value_to_owned_variant(val: &ComValue) -> Result<OwnedVariant> {
             },
         )),
         ComValue::I32(n) => Ok(OwnedVariant::from_parts(VT_I4, VARIANT_0_0_0 { lVal: *n })),
+        ComValue::I64(n) => Ok(OwnedVariant::from_parts(VT_I8, VARIANT_0_0_0 { llVal: *n })),
         ComValue::F64(f) => Ok(OwnedVariant::from_parts(
             VT_R8,
             VARIANT_0_0_0 { dblVal: *f },
@@ -489,14 +490,15 @@ pub(crate) fn variant_to_com_value(
             x if x == VT_UI2 => Ok(ComValue::I32(i32::from(inner.Anonymous.uiVal))),
             x if x == VT_I4 => Ok(ComValue::I32(inner.Anonymous.lVal)),
             x if x == VT_INT => Ok(ComValue::I32(inner.Anonymous.intVal)),
-            x if x == VT_UI4 => u32_to_com_i32(inner.Anonymous.ulVal, operation, "VT_UI4"),
-            x if x == VT_UINT => u32_to_com_i32(inner.Anonymous.uintVal, operation, "VT_UINT"),
-            x if x == VT_I8 => i32::try_from(inner.Anonymous.llVal)
-                .map(ComValue::I32)
+            x if x == VT_UI4 => Ok(u32_to_com_int(inner.Anonymous.ulVal)),
+            x if x == VT_UINT => Ok(u32_to_com_int(inner.Anonymous.uintVal)),
+            x if x == VT_I8 => Ok(ComValue::I64(inner.Anonymous.llVal)),
+            x if x == VT_UI8 => i64::try_from(inner.Anonymous.ullVal)
+                .map(ComValue::I64)
                 .map_err(|_| Error::TypeMismatch {
                     operation,
-                    expected: "i32-compatible VT_I8",
-                    actual: inner.Anonymous.llVal.to_string(),
+                    expected: "i64-compatible VT_UI8",
+                    actual: inner.Anonymous.ullVal.to_string(),
                 }),
             x if x == VT_R8 => Ok(ComValue::F64(inner.Anonymous.dblVal)),
             x if x == VT_R4 => Ok(ComValue::F64(f64::from(inner.Anonymous.fltVal))),
@@ -520,14 +522,8 @@ pub(crate) fn variant_to_com_value(
     }
 }
 
-fn u32_to_com_i32(value: u32, operation: &'static str, expected: &'static str) -> Result<ComValue> {
-    i32::try_from(value)
-        .map(ComValue::I32)
-        .map_err(|_| Error::TypeMismatch {
-            operation,
-            expected,
-            actual: value.to_string(),
-        })
+fn u32_to_com_int(value: u32) -> ComValue {
+    i32::try_from(value).map_or_else(|_| ComValue::I64(i64::from(value)), ComValue::I32)
 }
 
 /// Locks a 1D `SAFEARRAY` and decodes `len` elements via `decode`.
@@ -688,6 +684,18 @@ mod tests {
         assert_eq!(
             variant_to_com_value(vt_int.as_raw(), &apt, "test")?.as_i32("test")?,
             7
+        );
+
+        let i64_var = com_value_to_owned_variant(&ComValue::I64(0x1_0000_0042))?;
+        assert_eq!(
+            variant_to_com_value(i64_var.as_raw(), &apt, "test")?.as_i64("test")?,
+            0x1_0000_0042
+        );
+
+        let vt_ui4 = OwnedVariant::from_parts(VT_UI4, VARIANT_0_0_0 { ulVal: u32::MAX });
+        assert_eq!(
+            variant_to_com_value(vt_ui4.as_raw(), &apt, "test")?.as_i64("test")?,
+            i64::from(u32::MAX)
         );
         Ok(())
     }
