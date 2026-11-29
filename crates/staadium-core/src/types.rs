@@ -335,3 +335,143 @@ impl LoadType {
         }
     }
 }
+
+/// Which end of a beam/member to query for displacements or end forces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MemberEnd {
+    /// Start node end (`0`).
+    Start,
+    /// End node end (`1`).
+    End,
+}
+
+impl MemberEnd {
+    /// Converts to the `OpenSTAAD` integer code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Start => 0,
+            Self::End => 1,
+        }
+    }
+}
+
+/// Coordinate system for member end force queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum CoordinateSystem {
+    /// Member local axes (`0`).
+    Local,
+    /// Model global axes (`1`).
+    Global,
+}
+
+impl CoordinateSystem {
+    /// Converts to the `OpenSTAAD` integer code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Local => 0,
+            Self::Global => 1,
+        }
+    }
+}
+
+/// Local bending axis for [`crate::Output::min_max_bending_moment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MomentDirection {
+    /// Local Y-axis bending (`"MY"`).
+    My,
+    /// Local Z-axis bending (`"MZ"`).
+    Mz,
+}
+
+impl MomentDirection {
+    /// Returns the `OpenSTAAD` axis string (`"MY"` or `"MZ"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::My => "MY",
+            Self::Mz => "MZ",
+        }
+    }
+}
+
+/// Local shear axis for [`crate::Output::min_max_shear_force`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ShearDirection {
+    /// Local Y-axis shear (`"FY"`).
+    Fy,
+    /// Local Z-axis shear (`"FZ"`).
+    Fz,
+}
+
+impl ShearDirection {
+    /// Returns the `OpenSTAAD` axis string (`"FY"` or `"FZ"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fy => "FY",
+            Self::Fz => "FZ",
+        }
+    }
+}
+
+/// 6-DOF nodal displacements `(dx, dy, dz, rx, ry, rz)` in output units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NodeDisplacements {
+    /// Translation along global X.
+    pub dx: f64,
+    /// Translation along global Y.
+    pub dy: f64,
+    /// Translation along global Z.
+    pub dz: f64,
+    /// Rotation about global X.
+    pub rx: f64,
+    /// Rotation about global Y.
+    pub ry: f64,
+    /// Rotation about global Z.
+    pub rz: f64,
+}
+
+/// 6-component force/moment vector `(fx, fy, fz, mx, my, mz)` in output units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Force6 {
+    /// Force component along X.
+    pub fx: f64,
+    /// Force component along Y.
+    pub fy: f64,
+    /// Force component along Z.
+    pub fz: f64,
+    /// Moment component about X.
+    pub mx: f64,
+    /// Moment component about Y.
+    pub my: f64,
+    /// Moment component about Z.
+    pub mz: f64,
+}
+
+/// Global support reaction vector `[FX, FY, FZ, MX, MY, MZ]`.
+pub type SupportReactions = Force6;
+
+/// Member end force vector `[FX, FY, FZ, MX, MY, MZ]`.
+pub type MemberEndForces = Force6;
+
+/// Minimum/maximum force or moment values along a member and their positions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MinMaxExtrema {
+    /// Minimum value along the member.
+    pub min: f64,
+    /// Distance along the member where `min` occurs.
+    pub min_position: f64,
+    /// Maximum value along the member.
+    pub max: f64,
+    /// Distance along the member where `max` occurs.
+    pub max_position: f64,
+}

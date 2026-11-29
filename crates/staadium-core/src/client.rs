@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
 use crate::load::Load;
+use crate::output::Output;
 use crate::transport::{ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{AppVersion, BaseUnit};
 
@@ -72,6 +73,13 @@ impl Staadium {
     pub fn load(&self) -> Result<Load> {
         let obj = self.root.get_property("Load")?.into_object("Load")?;
         Ok(Load::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Output` sub-object wrapper (`staad.Output`).
+    #[doc(alias = "Output")]
+    pub fn output(&self) -> Result<Output> {
+        let obj = self.root.get_property("Output")?.into_object("Output")?;
+        Ok(Output::new(obj))
     }
 
     /// Opens the specified `.std` file in the connected `STAAD.Pro` session.

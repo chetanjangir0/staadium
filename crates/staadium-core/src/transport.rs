@@ -105,6 +105,20 @@ impl ComValue {
         }
     }
 
+    /// Extracts a boolean value (also accepting `I32` where `0` is `false`),
+    /// returning [`Error::TypeMismatch`] otherwise.
+    pub fn as_bool(&self, operation: &'static str) -> Result<bool> {
+        match self {
+            Self::Bool(b) => Ok(*b),
+            Self::I32(n) => Ok(*n != 0),
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "Bool",
+                actual: other.kind_name().to_string(),
+            }),
+        }
+    }
+
     /// Extracts an `i32`, returning [`Error::TypeMismatch`] otherwise.
     pub fn as_i32(&self, operation: &'static str) -> Result<i32> {
         match self {
@@ -150,6 +164,18 @@ impl ComValue {
             other => Err(Error::TypeMismatch {
                 operation,
                 expected: "I32Array",
+                actual: other.kind_name().to_string(),
+            }),
+        }
+    }
+
+    /// Consumes the value as a `Vec<f64>`, returning [`Error::TypeMismatch`] otherwise.
+    pub fn into_f64_array(self, operation: &'static str) -> Result<Vec<f64>> {
+        match self {
+            Self::F64Array(v) => Ok(v),
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "F64Array",
                 actual: other.kind_name().to_string(),
             }),
         }
