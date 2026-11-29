@@ -8,8 +8,10 @@ use crate::helpers::{
 };
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
-    BeamId, BeamIncidence, GroupType, NodeId, PlateId, PlateIncidence, Point3, SolidId,
-    SolidIncidence,
+    BeamId, BeamIncidence, BrokenBeams, Cis2MemberIncidence, Cis2NodeIncidence, Cis2PlateIncidence,
+    Cis2SolidIncidence, EntityKind, GroupType, GroupUpdateAction, HiddenEntityFilter,
+    IntersectMethod, NodeId, PlateId, PlateIncidence, Point3, PropertyId, SolidId, SolidIncidence,
+    TranslationalRepeatOptions,
 };
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
@@ -41,23 +43,7 @@ impl Geometry {
     /// Returns the global `(x, y, z)` coordinates of `node` in base length units.
     #[doc(alias = "GetNodeCoordinates")]
     pub fn node_coordinates(&self, node: impl Into<NodeId>) -> Result<Point3> {
-        let node_id = node.into();
-        let res = self.inner.invoke(
-            "GetNodeCoordinates",
-            &[
-                InvokeArg::In(ComValue::I32(node_id.get())),
-                InvokeArg::OutScalar(ScalarOutKind::F64),
-                InvokeArg::OutScalar(ScalarOutKind::F64),
-                InvokeArg::OutScalar(ScalarOutKind::F64),
-            ],
-        )?;
-        check_optional_status(&res.return_value)?;
-        let (_, outs) = res.into_out_values("GetNodeCoordinates", 3)?;
-        Ok(Point3::new(
-            outs[0].as_f64("GetNodeCoordinates")?,
-            outs[1].as_f64("GetNodeCoordinates")?,
-            outs[2].as_f64("GetNodeCoordinates")?,
-        ))
+        self.query_node_point("GetNodeCoordinates", node.into())
     }
 
     /// Returns the total number of beams/members in the active STAAD model.
@@ -488,16 +474,7 @@ impl Geometry {
         )?;
         check_optional_status(&res.return_value)?;
         let (_, outs) = res.into_out_values("GetSolidIncidence", 8)?;
-        Ok(SolidIncidence {
-            a: NodeId(outs[0].as_i32("GetSolidIncidence")?),
-            b: NodeId(outs[1].as_i32("GetSolidIncidence")?),
-            c: NodeId(outs[2].as_i32("GetSolidIncidence")?),
-            d: NodeId(outs[3].as_i32("GetSolidIncidence")?),
-            e: optional_node(&outs[4], "GetSolidIncidence")?,
-            f: optional_node(&outs[5], "GetSolidIncidence")?,
-            g: optional_node(&outs[6], "GetSolidIncidence")?,
-            h: optional_node(&outs[7], "GetSolidIncidence")?,
-        })
+        parse_solid_incidence(&outs, "GetSolidIncidence")
     }
 
     /// Creates a plate with an explicit `plate` ID using corner `incidence`.
@@ -911,11 +888,660 @@ impl Geometry {
             .invoke(method, &[InvokeArg::In(ComValue::I32(id))])?;
         res.return_value.into_string(method)
     }
+
+    /// Returns the global `(x, y, z)` coordinates of `node` via `GetNodeIncidence`.
+    #[doc(alias = "GetNodeIncidence")]
+    pub fn node_incidence(&self, node: impl Into<NodeId>) -> Result<Point3> {
+        self.query_node_point("GetNodeIncidence", node.into())
+    }
+
+    /// Returns `true` if `node` is not connected to any structural element.
+    #[doc(alias = "IsOrphanNode")]
+    pub fn is_orphan_node(&self, node: impl Into<NodeId>) -> Result<bool> {
+        self.invoke_i32_bool("IsOrphanNode", node.into().get())
+    }
+
+    /// Merges `nodes` into `target_node`, returning `true` if the merge succeeded.
+    #[doc(alias = "MergeNodes")]
+    pub fn merge_nodes(&self, target_node: impl Into<NodeId>, nodes: &[NodeId]) -> Result<bool> {
+        let raw_nodes: Vec<i32> = nodes.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "MergeNodes",
+            &[
+                InvokeArg::In(ComValue::I32(target_node.into().get())),
+                InvokeArg::In(ComValue::I32Array(raw_nodes)),
+            ],
+        )?;
+        res.return_value.as_bool("MergeNodes")
+    }
+
+    /// Splits `beam` into `parts` equal segments.
+    #[doc(alias = "SplitBeamInEqlParts")]
+    pub fn split_beam_in_equal_parts(&self, beam: impl Into<BeamId>, parts: usize) -> Result<()> {
+        if parts == 0 {
+            return Err(Error::InvalidArgument {
+                parameter: "parts",
+                reason: "SplitBeamInEqlParts requires at least 1 part".to_string(),
+            });
+        }
+        let n_parts = checked_i32_len(parts, "parts")?;
+        let res = self.inner.invoke(
+            "SplitBeamInEqlParts",
+            &[
+                InvokeArg::In(ComValue::I32(beam.into().get())),
+                InvokeArg::In(ComValue::I32(n_parts)),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Splits `beam` by inserting interior nodes at the specified `distances` from start node A.
+    #[doc(alias = "SplitBeam")]
+    pub fn split_beam(&self, beam: impl Into<BeamId>, distances: &[f64]) -> Result<()> {
+        if distances.is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "distances",
+                reason: "SplitBeam requires at least one split distance".to_string(),
+            });
+        }
+        let count = checked_i32_len(distances.len(), "distances")?;
+        let res = self.inner.invoke(
+            "SplitBeam",
+            &[
+                InvokeArg::In(ComValue::I32(beam.into().get())),
+                InvokeArg::In(ComValue::I32(count)),
+                InvokeArg::In(ComValue::F64Array(distances.to_vec())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns `true` if `beam` is classified as a horizontal beam within `tolerance_angle`.
+    #[doc(alias = "IsBeam")]
+    pub fn is_beam(&self, beam: impl Into<BeamId>, tolerance_angle: f64) -> Result<bool> {
+        self.check_member_orientation("IsBeam", beam.into(), tolerance_angle)
+    }
+
+    /// Returns `true` if `column` is classified as a vertical column within `tolerance_angle`.
+    #[doc(alias = "IsColumn")]
+    pub fn is_column(&self, column: impl Into<BeamId>, tolerance_angle: f64) -> Result<bool> {
+        self.check_member_orientation("IsColumn", column.into(), tolerance_angle)
+    }
+
+    /// Renumbers `old_beam` to `new_beam`, returning `true` if successful.
+    #[doc(alias = "RenumberBeam")]
+    pub fn renumber_beam(
+        &self,
+        old_beam: impl Into<BeamId>,
+        new_beam: impl Into<BeamId>,
+    ) -> Result<bool> {
+        let res = self.inner.invoke(
+            "RenumberBeam",
+            &[
+                InvokeArg::In(ComValue::I32(old_beam.into().get())),
+                InvokeArg::In(ComValue::I32(new_beam.into().get())),
+            ],
+        )?;
+        res.return_value.as_bool("RenumberBeam")
+    }
+
+    /// Returns the number of intersecting beams among `beams` (empty slice = all beams).
+    #[doc(alias = "GetIntersectBeamsCount")]
+    pub fn intersect_beams_count(&self, beams: &[BeamId], tolerance: f64) -> Result<usize> {
+        if tolerance < 0.0 {
+            return Err(Error::InvalidArgument {
+                parameter: "tolerance",
+                reason: "GetIntersectBeamsCount tolerance must be non-negative".to_string(),
+            });
+        }
+        let raw_beams: Vec<i32> = beams.iter().map(|b| b.get()).collect();
+        let res = self.inner.invoke(
+            "GetIntersectBeamsCount",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_beams)),
+                InvokeArg::In(ComValue::F64(tolerance)),
+            ],
+        )?;
+        let count = Error::check_status(res.return_value.as_i32("GetIntersectBeamsCount")?)?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetIntersectBeamsCount",
+            expected: "non-negative count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Highlights or intersects intersecting beams (empty `beams` checks the whole model).
+    #[doc(alias = "IntersectBeams")]
+    pub fn intersect_beams(
+        &self,
+        method: IntersectMethod,
+        beams: &[BeamId],
+        tolerance: f64,
+    ) -> Result<Vec<BeamId>> {
+        let count = self.intersect_beams_count(beams, tolerance)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let raw_beams: Vec<i32> = beams.iter().map(|b| b.get()).collect();
+        let res = self.inner.invoke(
+            "IntersectBeams",
+            &[
+                InvokeArg::In(ComValue::I32(method.as_code())),
+                InvokeArg::In(ComValue::I32Array(raw_beams)),
+                InvokeArg::In(ComValue::F64(tolerance)),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("IntersectBeams", 1)?;
+        let ids = outs.remove(0).into_i32_array("IntersectBeams")?;
+        Ok(ids.into_iter().map(BeamId).collect())
+    }
+
+    /// Merges collinear `beams` into a single beam with `new_id`, `property_id`, `beta_angle`, and `material_name`.
+    #[doc(alias = "MergeBeams")]
+    pub fn merge_beams(
+        &self,
+        beams: &[BeamId],
+        new_id: impl Into<BeamId>,
+        property_id: impl Into<PropertyId>,
+        beta_angle: f64,
+        material_name: &str,
+    ) -> Result<bool> {
+        let raw_beams: Vec<i32> = beams.iter().map(|b| b.get()).collect();
+        let res = self.inner.invoke(
+            "MergeBeams",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_beams)),
+                InvokeArg::In(ComValue::I32(new_id.into().get())),
+                InvokeArg::In(ComValue::I32(property_id.into().get())),
+                InvokeArg::In(ComValue::F64(beta_angle)),
+                InvokeArg::In(ComValue::String(material_name.to_string())),
+            ],
+        )?;
+        res.return_value.as_bool("MergeBeams")
+    }
+
+    /// Returns the number of beams that can be broken at `nodes`.
+    #[doc(alias = "GetCountOfBreakableBeamsAtSpecificNodes")]
+    pub fn breakable_beams_at_nodes_count(&self, nodes: &[NodeId]) -> Result<usize> {
+        let raw_nodes: Vec<i32> = nodes.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "GetCountOfBreakableBeamsAtSpecificNodes",
+            &[InvokeArg::In(ComValue::I32Array(raw_nodes))],
+        )?;
+        let count = Error::check_status(
+            res.return_value
+                .as_i32("GetCountOfBreakableBeamsAtSpecificNodes")?,
+        )?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetCountOfBreakableBeamsAtSpecificNodes",
+            expected: "non-negative count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Breaks beams passing through `nodes` and returns the broken and newly created [`BeamId`]s.
+    #[doc(alias = "BreakBeamsAtSpecificNodes")]
+    pub fn break_beams_at_specific_nodes(&self, nodes: &[NodeId]) -> Result<BrokenBeams> {
+        let count = self.breakable_beams_at_nodes_count(nodes)?;
+        if count == 0 {
+            return Ok(BrokenBeams::default());
+        }
+        let raw_nodes: Vec<i32> = nodes.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "BreakBeamsAtSpecificNodes",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_nodes)),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("BreakBeamsAtSpecificNodes", 2)?;
+        let broken = outs
+            .remove(0)
+            .into_i32_array("BreakBeamsAtSpecificNodes")?
+            .into_iter()
+            .map(BeamId)
+            .collect();
+        let created = outs
+            .remove(0)
+            .into_i32_array("BreakBeamsAtSpecificNodes")?
+            .into_iter()
+            .map(BeamId)
+            .collect();
+        Ok(BrokenBeams { broken, created })
+    }
+
+    /// Repeats selected geometry translationally according to `options`.
+    #[doc(alias = "DoTranslationalRepeat")]
+    pub fn do_translational_repeat(&self, options: &TranslationalRepeatOptions) -> Result<bool> {
+        if options.spacings.is_empty() || options.spacings.len() > 100 {
+            return Err(Error::InvalidArgument {
+                parameter: "spacings",
+                reason: "DoTranslationalRepeat requires between 1 and 100 bay spacings".to_string(),
+            });
+        }
+        let no_of_bays = checked_i32_len(options.spacings.len(), "spacings")?;
+        let (renumber_bays, renumber_arg) = match &options.bay_start_members {
+            Some(ids) => {
+                if ids.len() != options.spacings.len() {
+                    return Err(Error::InvalidArgument {
+                        parameter: "bay_start_members",
+                        reason: "length must match spacings length".to_string(),
+                    });
+                }
+                let raw_ids: Vec<i32> = ids.iter().map(|b| b.get()).collect();
+                (1, ComValue::I32Array(raw_ids))
+            }
+            None => (0, ComValue::Empty),
+        };
+        let res = self.inner.invoke(
+            "DoTranslationalRepeat",
+            &[
+                InvokeArg::In(ComValue::I32(i32::from(options.link_bays))),
+                InvokeArg::In(ComValue::I32(i32::from(options.open_base))),
+                InvokeArg::In(ComValue::I32(options.axis.as_zero_based_code())),
+                InvokeArg::In(ComValue::F64Array(options.spacings.clone())),
+                InvokeArg::In(ComValue::I32(no_of_bays)),
+                InvokeArg::In(ComValue::I32(renumber_bays)),
+                InvokeArg::In(renumber_arg),
+                InvokeArg::In(ComValue::I32(i32::from(options.geometry_only))),
+            ],
+        )?;
+        res.return_value.as_bool("DoTranslationalRepeat")
+    }
+
+    /// Returns the number of generated quadrilateral panels for the selected beams.
+    #[doc(alias = "GetNoOfGeneratedQuadPanels")]
+    pub fn generated_quad_panel_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetNoOfGeneratedQuadPanels")
+    }
+
+    /// Returns the corner node incidences for all generated quadrilateral panels.
+    #[doc(alias = "GetGeneratedQuadPanelIncidences")]
+    pub fn generated_quad_panel_incidences(&self) -> Result<Vec<PlateIncidence>> {
+        let count = self.generated_quad_panel_count()?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let res = self.inner.invoke(
+            "GetGeneratedQuadPanelIncidences",
+            &[
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetGeneratedQuadPanelIncidences", 4)?;
+        let a = outs
+            .remove(0)
+            .into_i32_array("GetGeneratedQuadPanelIncidences")?;
+        let b = outs
+            .remove(0)
+            .into_i32_array("GetGeneratedQuadPanelIncidences")?;
+        let c = outs
+            .remove(0)
+            .into_i32_array("GetGeneratedQuadPanelIncidences")?;
+        let d = outs
+            .remove(0)
+            .into_i32_array("GetGeneratedQuadPanelIncidences")?;
+        if a.len() != b.len() || a.len() != c.len() || a.len() != d.len() {
+            return Err(Error::TypeMismatch {
+                operation: "GetGeneratedQuadPanelIncidences",
+                expected: "four equal-length corner arrays",
+                actual: format!("{}, {}, {}, {}", a.len(), b.len(), c.len(), d.len()),
+            });
+        }
+        Ok(a.into_iter()
+            .zip(b)
+            .zip(c)
+            .zip(d)
+            .map(|(((na, nb), nc), nd)| PlateIncidence {
+                a: NodeId(na),
+                b: NodeId(nb),
+                c: NodeId(nc),
+                d: (nd > 0).then_some(NodeId(nd)),
+            })
+            .collect())
+    }
+
+    /// Returns `true` if the global Z axis is configured as the vertical (up) axis.
+    #[doc(alias = "IsZUp")]
+    pub fn is_z_up(&self) -> Result<bool> {
+        let res = self.inner.invoke("IsZUp", &[])?;
+        res.return_value.as_bool("IsZUp")
+    }
+
+    /// Creates an empty group of `group_type` named `name`.
+    #[doc(alias = "CreateGroup")]
+    pub fn create_group(&self, group_type: GroupType, name: &str) -> Result<()> {
+        let res = self.inner.invoke(
+            "CreateGroup",
+            &[
+                InvokeArg::In(ComValue::I32(group_type.as_code())),
+                InvokeArg::In(ComValue::String(name.to_string())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the total number of groups across all entity categories.
+    #[doc(alias = "GetGroupCountAll")]
+    pub fn total_group_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetGroupCountAll")
+    }
+
+    /// Creates a group of `group_type` named `name` pre-populated with `entities`.
+    #[doc(alias = "CreateGroupEx")]
+    pub fn create_group_ex(
+        &self,
+        group_type: GroupType,
+        name: &str,
+        entities: &[i32],
+    ) -> Result<()> {
+        if entities.is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "entities",
+                reason: "CreateGroupEx requires at least one entity ID".to_string(),
+            });
+        }
+        let count = checked_i32_len(entities.len(), "entities")?;
+        let res = self.inner.invoke(
+            "CreateGroupEx",
+            &[
+                InvokeArg::In(ComValue::I32(group_type.as_code())),
+                InvokeArg::In(ComValue::String(name.to_string())),
+                InvokeArg::In(ComValue::I32(count)),
+                InvokeArg::In(ComValue::I32Array(entities.to_vec())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Deletes the group named `name`.
+    #[doc(alias = "DeleteGroup")]
+    pub fn delete_group(&self, name: &str) -> Result<()> {
+        let res = self.inner.invoke(
+            "DeleteGroup",
+            &[InvokeArg::In(ComValue::String(name.to_string()))],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Replaces, removes, or adds `entities` on the group named `name`.
+    #[doc(alias = "UpdateGroup")]
+    pub fn update_group(
+        &self,
+        name: &str,
+        action: GroupUpdateAction,
+        entities: &[i32],
+    ) -> Result<()> {
+        let count = checked_i32_len(entities.len(), "entities")?;
+        let res = self.inner.invoke(
+            "UpdateGroup",
+            &[
+                InvokeArg::In(ComValue::String(name.to_string())),
+                InvokeArg::In(ComValue::I32(action.as_code())),
+                InvokeArg::In(ComValue::I32(count)),
+                InvokeArg::In(ComValue::I32Array(entities.to_vec())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Sets the Property ID (`property_id`) of entity `entity_id` of kind `kind`.
+    #[doc(alias = "SetPID")]
+    pub fn set_pid(
+        &self,
+        entity_id: i32,
+        kind: EntityKind,
+        property_id: impl Into<PropertyId>,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetPID",
+            &[
+                InvokeArg::In(ComValue::I32(entity_id)),
+                InvokeArg::In(ComValue::I32(kind.as_code())),
+                InvokeArg::In(ComValue::I32(property_id.into().get())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the Property ID assigned to entity `entity_id` of kind `kind`.
+    #[doc(alias = "GetPID")]
+    pub fn pid(&self, entity_id: i32, kind: EntityKind) -> Result<PropertyId> {
+        let res = self.inner.invoke(
+            "GetPID",
+            &[
+                InvokeArg::In(ComValue::I32(entity_id)),
+                InvokeArg::In(ComValue::I32(kind.as_code())),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("GetPID")?)?;
+        Ok(PropertyId(id))
+    }
+
+    /// Enables or disables duplicate checking when adding entities of `kind`.
+    #[doc(alias = "SetCheckForIdenticalEntity")]
+    pub fn set_check_for_identical_entity(&self, kind: EntityKind, enabled: bool) -> Result<bool> {
+        let res = self.inner.invoke(
+            "SetCheckForIdenticalEntity",
+            &[
+                InvokeArg::In(ComValue::I32(kind.as_code())),
+                InvokeArg::In(ComValue::I32(i32::from(enabled))),
+            ],
+        )?;
+        res.return_value.as_bool("SetCheckForIdenticalEntity")
+    }
+
+    /// Returns how hidden entities are handled in node/plate count and list queries.
+    #[doc(alias = "GetFlagForHiddenEntities")]
+    pub fn hidden_entity_filter(&self) -> Result<HiddenEntityFilter> {
+        let res = self.inner.invoke("GetFlagForHiddenEntities", &[])?;
+        let code = Error::check_status(res.return_value.as_i32("GetFlagForHiddenEntities")?)?;
+        Ok(HiddenEntityFilter::from_code(code))
+    }
+
+    /// Configures how hidden entities are handled in node/plate count and list queries.
+    #[doc(alias = "SetFlagForHiddenEntities")]
+    pub fn set_hidden_entity_filter(&self, filter: HiddenEntityFilter) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetFlagForHiddenEntities",
+            &[InvokeArg::In(ComValue::I32(filter.as_code()))],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the CIS/2 unique ID and start/end connectivity of `beam`.
+    #[doc(alias = "GetMemberIncidence_CIS2")]
+    pub fn beam_incidence_cis2(&self, beam: impl Into<BeamId>) -> Result<Cis2MemberIncidence> {
+        let res = self.inner.invoke(
+            "GetMemberIncidence_CIS2",
+            &[
+                InvokeArg::In(ComValue::I32(beam.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetMemberIncidence_CIS2", 3)?;
+        let unique_id = outs.remove(0).into_string("GetMemberIncidence_CIS2")?;
+        let start = NodeId(outs.remove(0).as_i32("GetMemberIncidence_CIS2")?);
+        let end = NodeId(outs.remove(0).as_i32("GetMemberIncidence_CIS2")?);
+        Ok(Cis2MemberIncidence {
+            unique_id,
+            incidence: BeamIncidence { start, end },
+        })
+    }
+
+    /// Returns the CIS/2 unique ID and coordinates of `node`.
+    #[doc(alias = "GetNodeIncidence_CIS2")]
+    pub fn node_incidence_cis2(&self, node: impl Into<NodeId>) -> Result<Cis2NodeIncidence> {
+        let res = self.inner.invoke(
+            "GetNodeIncidence_CIS2",
+            &[
+                InvokeArg::In(ComValue::I32(node.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetNodeIncidence_CIS2", 4)?;
+        let unique_id = outs.remove(0).into_string("GetNodeIncidence_CIS2")?;
+        let x = outs.remove(0).as_f64("GetNodeIncidence_CIS2")?;
+        let y = outs.remove(0).as_f64("GetNodeIncidence_CIS2")?;
+        let z = outs.remove(0).as_f64("GetNodeIncidence_CIS2")?;
+        Ok(Cis2NodeIncidence {
+            unique_id,
+            coordinates: Point3::new(x, y, z),
+        })
+    }
+
+    /// Returns the CIS/2 unique ID and corner node connectivity of `plate`.
+    #[doc(alias = "GetPlateIncidence_CIS2")]
+    pub fn plate_incidence_cis2(&self, plate: impl Into<PlateId>) -> Result<Cis2PlateIncidence> {
+        let res = self.inner.invoke(
+            "GetPlateIncidence_CIS2",
+            &[
+                InvokeArg::In(ComValue::I32(plate.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetPlateIncidence_CIS2", 5)?;
+        let unique_id = outs.remove(0).into_string("GetPlateIncidence_CIS2")?;
+        let a = NodeId(outs[0].as_i32("GetPlateIncidence_CIS2")?);
+        let b = NodeId(outs[1].as_i32("GetPlateIncidence_CIS2")?);
+        let c = NodeId(outs[2].as_i32("GetPlateIncidence_CIS2")?);
+        let d = optional_node(&outs[3], "GetPlateIncidence_CIS2")?;
+        Ok(Cis2PlateIncidence {
+            unique_id,
+            incidence: PlateIncidence { a, b, c, d },
+        })
+    }
+
+    /// Returns the CIS/2 unique ID and corner node connectivity of `solid`.
+    #[doc(alias = "GetSolidIncidence_CIS2")]
+    pub fn solid_incidence_cis2(&self, solid: impl Into<SolidId>) -> Result<Cis2SolidIncidence> {
+        let res = self.inner.invoke(
+            "GetSolidIncidence_CIS2",
+            &[
+                InvokeArg::In(ComValue::I32(solid.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetSolidIncidence_CIS2", 9)?;
+        let unique_id = outs.remove(0).into_string("GetSolidIncidence_CIS2")?;
+        Ok(Cis2SolidIncidence {
+            unique_id,
+            incidence: parse_solid_incidence(&outs, "GetSolidIncidence_CIS2")?,
+        })
+    }
+
+    fn query_node_point(&self, method: &'static str, node: NodeId) -> Result<Point3> {
+        let res = self.inner.invoke(
+            method,
+            &[
+                InvokeArg::In(ComValue::I32(node.get())),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, outs) = res.into_out_values(method, 3)?;
+        Ok(Point3::new(
+            outs[0].as_f64(method)?,
+            outs[1].as_f64(method)?,
+            outs[2].as_f64(method)?,
+        ))
+    }
+
+    fn check_member_orientation(
+        &self,
+        method: &'static str,
+        beam: BeamId,
+        tolerance_angle: f64,
+    ) -> Result<bool> {
+        let res = self.inner.invoke(
+            method,
+            &[
+                InvokeArg::In(ComValue::I32(beam.get())),
+                InvokeArg::In(ComValue::F64(tolerance_angle)),
+            ],
+        )?;
+        if let ComValue::I32(code) = res.return_value {
+            Error::check_status(code)?;
+        }
+        res.return_value.as_bool(method)
+    }
+}
+
+fn parse_solid_incidence(outs: &[ComValue], operation: &'static str) -> Result<SolidIncidence> {
+    Ok(SolidIncidence {
+        a: NodeId(outs[0].as_i32(operation)?),
+        b: NodeId(outs[1].as_i32(operation)?),
+        c: NodeId(outs[2].as_i32(operation)?),
+        d: NodeId(outs[3].as_i32(operation)?),
+        e: optional_node(&outs[4], operation)?,
+        f: optional_node(&outs[5], operation)?,
+        g: optional_node(&outs[6], operation)?,
+        h: optional_node(&outs[7], operation)?,
+    })
 }
 
 fn optional_node(value: &ComValue, operation: &'static str) -> Result<Option<NodeId>> {
     let raw = value.as_i32(operation)?;
     Ok((raw > 0).then_some(NodeId(raw)))
+}
+
+fn checked_i32_len(len: usize, parameter: &'static str) -> Result<i32> {
+    i32::try_from(len).map_err(|_| Error::InvalidArgument {
+        parameter,
+        reason: format!("count {len} exceeds i32 range"),
+    })
 }
 
 #[cfg(test)]
@@ -1432,6 +2058,206 @@ mod tests {
         g.clear_plate_selection()?;
         g.set_plate_unique_id(10, "plate-uid")?;
         assert_eq!(g.plate_unique_id(10)?, "plate-uid");
+        Ok(())
+    }
+
+    #[test]
+    fn handles_topology_splits_intersections_and_breaks() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "SplitBeam",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "IsBeam",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetIntersectBeamsCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "IntersectBeams",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![ComValue::I32Array(vec![11, 12])],
+            }),
+        )?;
+        geom.push_response(
+            "GetCountOfBreakableBeamsAtSpecificNodes",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "BreakBeamsAtSpecificNodes",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![ComValue::I32Array(vec![5]), ComValue::I32Array(vec![15])],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert!(g.split_beam(1, &[]).is_err());
+        g.split_beam(1, &[1.5, 3.0])?;
+        assert!(g.is_beam(1, 5.0)?);
+        assert_eq!(
+            g.intersect_beams(IntersectMethod::Intersect, &[BeamId(1)], 0.001)?,
+            vec![BeamId(11), BeamId(12)]
+        );
+        assert_eq!(
+            g.break_beams_at_specific_nodes(&[NodeId(3)])?,
+            BrokenBeams {
+                broken: vec![BeamId(5)],
+                created: vec![BeamId(15)],
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn handles_repeat_panels_groups_and_flags() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.set_handler("DoTranslationalRepeat", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::In(ComValue::I32(1)),
+                    InvokeArg::In(ComValue::I32(0)),
+                    InvokeArg::In(ComValue::I32(1)),
+                    InvokeArg::In(ComValue::F64Array(sp)),
+                    InvokeArg::In(ComValue::I32(2)),
+                    InvokeArg::In(ComValue::I32(0)),
+                    InvokeArg::In(ComValue::Empty),
+                    InvokeArg::In(ComValue::I32(1)),
+                ] if *sp == [3.0, 4.0]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            })
+        })?;
+        geom.push_response(
+            "GetNoOfGeneratedQuadPanels",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetGeneratedQuadPanelIncidences",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![
+                    ComValue::I32Array(vec![1]),
+                    ComValue::I32Array(vec![2]),
+                    ComValue::I32Array(vec![3]),
+                    ComValue::I32Array(vec![4]),
+                ],
+            }),
+        )?;
+        geom.push_response(
+            "CreateGroupEx",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetPID",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(5),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetFlagForHiddenEntities",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert!(g.do_translational_repeat(&TranslationalRepeatOptions {
+            link_bays: true,
+            open_base: false,
+            axis: crate::types::GlobalAxis::Y,
+            spacings: vec![3.0, 4.0],
+            bay_start_members: None,
+            geometry_only: true,
+        })?);
+        assert_eq!(
+            g.generated_quad_panel_incidences()?,
+            vec![PlateIncidence::quad(1, 2, 3, 4)]
+        );
+        g.create_group_ex(GroupType::Members, "_COLS", &[1, 2])?;
+        assert_eq!(g.pid(1, EntityKind::Beam)?, PropertyId(5));
+        assert_eq!(g.hidden_entity_filter()?, HiddenEntityFilter::IgnoreHidden);
+        Ok(())
+    }
+
+    #[test]
+    fn handles_cis2_incidences() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetNodeIncidence_CIS2",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![
+                    ComValue::String("node-cis".to_string()),
+                    ComValue::F64(1.0),
+                    ComValue::F64(2.0),
+                    ComValue::F64(3.0),
+                ],
+            }),
+        )?;
+        geom.push_response(
+            "GetMemberIncidence_CIS2",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![
+                    ComValue::String("beam-cis".to_string()),
+                    ComValue::I32(10),
+                    ComValue::I32(20),
+                ],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(
+            g.node_incidence_cis2(1)?,
+            Cis2NodeIncidence {
+                unique_id: "node-cis".to_string(),
+                coordinates: Point3::new(1.0, 2.0, 3.0),
+            }
+        );
+        assert_eq!(
+            g.beam_incidence_cis2(5)?,
+            Cis2MemberIncidence {
+                unique_id: "beam-cis".to_string(),
+                incidence: BeamIncidence {
+                    start: NodeId(10),
+                    end: NodeId(20),
+                },
+            }
+        );
         Ok(())
     }
 }

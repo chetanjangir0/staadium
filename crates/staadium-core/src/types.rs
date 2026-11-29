@@ -1044,13 +1044,23 @@ pub enum GlobalAxis {
 }
 
 impl GlobalAxis {
-    /// Converts to the `OpenSTAAD` integer axis index (`1..=3`).
+    /// Converts to the 1-based `OpenSTAAD` integer axis index (`1 = X`, `2 = Y`, `3 = Z`).
     #[must_use]
     pub const fn as_code(self) -> i32 {
         match self {
             Self::X => 1,
             Self::Y => 2,
             Self::Z => 3,
+        }
+    }
+
+    /// Converts to the 0-based `OpenSTAAD` axis index (`0 = GX`, `1 = GY`, `2 = GZ`) used by `DoTranslationalRepeat`.
+    #[must_use]
+    pub const fn as_zero_based_code(self) -> i32 {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+            Self::Z => 2,
         }
     }
 }
@@ -1599,4 +1609,186 @@ pub struct FullJobInfo {
     pub approval_date: String,
     /// Additional job comments.
     pub comments: String,
+}
+
+/// Model entity classification used by `SetPID`, `GetPID`, and `SetCheckForIdenticalEntity`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum EntityKind {
+    /// `1` — Node.
+    Node,
+    /// `2` — Beam/member.
+    Beam,
+    /// `3` — Plate element.
+    Plate,
+    /// `4` — Solid element.
+    Solid,
+    /// `5` — Parametric surface.
+    Surface,
+}
+
+impl EntityKind {
+    /// Converts to the `OpenSTAAD` integer entity code (`1..=5`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Node => 1,
+            Self::Beam => 2,
+            Self::Plate => 3,
+            Self::Solid => 4,
+            Self::Surface => 5,
+        }
+    }
+}
+
+/// Group modification action passed to `Geometry::update_group`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum GroupUpdateAction {
+    /// `0` — Replace group entities with the supplied IDs.
+    Replace,
+    /// `1` — Remove the supplied IDs from the group.
+    Remove,
+    /// `2` — Add the supplied IDs to the group.
+    Add,
+}
+
+impl GroupUpdateAction {
+    /// Converts to the `OpenSTAAD` integer update action code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Replace => 0,
+            Self::Remove => 1,
+            Self::Add => 2,
+        }
+    }
+}
+
+/// Mode passed to `Geometry::intersect_beams`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum IntersectMethod {
+    /// `1` — Highlight intersecting beams only.
+    Highlight,
+    /// `2` — Split beams at intersections and return changed/added IDs.
+    Intersect,
+}
+
+impl IntersectMethod {
+    /// Converts to the `OpenSTAAD` integer intersection mode (`1` or `2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Highlight => 1,
+            Self::Intersect => 2,
+        }
+    }
+}
+
+/// Hidden entity visibility filter used by `GetFlagForHiddenEntities` / `SetFlagForHiddenEntities`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum HiddenEntityFilter {
+    /// `0` — Consider all entities (default).
+    All,
+    /// `1` — Ignore hidden entities.
+    IgnoreHidden,
+    /// `2` — Consider only hidden entities.
+    OnlyHidden,
+    /// Any unrecognized filter value.
+    Unknown(i32),
+}
+
+impl HiddenEntityFilter {
+    /// Converts to the `OpenSTAAD` integer flag code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::All => 0,
+            Self::IgnoreHidden => 1,
+            Self::OnlyHidden => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+
+    /// Maps a raw `OpenSTAAD` hidden-entity flag integer to [`HiddenEntityFilter`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::All,
+            1 => Self::IgnoreHidden,
+            2 => Self::OnlyHidden,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Options for `Geometry::do_translational_repeat`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TranslationalRepeatOptions {
+    /// Generate linking members between adjacent bays (`link_bays`).
+    pub link_bays: bool,
+    /// Skip linking members at the base elevation (`open_base`).
+    pub open_base: bool,
+    /// Global repeat axis (`X`, `Y`, or `Z`).
+    pub axis: GlobalAxis,
+    /// Bay spacing values along `axis` (1 to 100 entries).
+    pub spacings: Vec<f64>,
+    /// Optional starting beam ID for each newly generated bay (must match `spacings.len()`).
+    pub bay_start_members: Option<Vec<BeamId>>,
+    /// Copy geometry only (`true`) or include properties and loads (`false`).
+    pub geometry_only: bool,
+}
+
+/// Result of `Geometry::break_beams_at_specific_nodes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BrokenBeams {
+    /// Existing beams that were broken at the specified nodes.
+    pub broken: Vec<BeamId>,
+    /// Newly created beam segments added after breaking.
+    pub created: Vec<BeamId>,
+}
+
+/// CIS/2 node query result returned by `Geometry::node_incidence_cis2`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Cis2NodeIncidence {
+    /// CIS/2 unique string identifier assigned to the node.
+    pub unique_id: String,
+    /// Global node coordinates in base length units.
+    pub coordinates: Point3,
+}
+
+/// CIS/2 beam/member query result returned by `Geometry::beam_incidence_cis2`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Cis2MemberIncidence {
+    /// CIS/2 unique string identifier assigned to the member.
+    pub unique_id: String,
+    /// Start and end node connectivity.
+    pub incidence: BeamIncidence,
+}
+
+/// CIS/2 plate query result returned by `Geometry::plate_incidence_cis2`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Cis2PlateIncidence {
+    /// CIS/2 unique string identifier assigned to the plate.
+    pub unique_id: String,
+    /// Corner node connectivity.
+    pub incidence: PlateIncidence,
+}
+
+/// CIS/2 solid query result returned by `Geometry::solid_incidence_cis2`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Cis2SolidIncidence {
+    /// CIS/2 unique string identifier assigned to the solid.
+    pub unique_id: String,
+    /// Corner node connectivity.
+    pub incidence: SolidIncidence,
 }
