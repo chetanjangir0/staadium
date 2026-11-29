@@ -1,0 +1,473 @@
+//! Safe-ish RAII marshaling between `staadium_core::ComValue` and Windows
+//! `VARIANT`, `BSTR`, and `SAFEARRAY` structures.
+
+use std::ffi::c_void;
+use std::mem::ManuallyDrop;
+use std::ptr::{self, NonNull};
+use std::rc::Rc;
+
+use staadium_core::{ArrayOutKind, ComValue, Error, InvokeArg, Result, ScalarOutKind};
+use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
+use windows::Win32::System::Com::{IDispatch, SAFEARRAY};
+use windows::Win32::System::Ole::{
+    SafeArrayAccessData, SafeArrayCreateVector, SafeArrayDestroy, SafeArrayGetLBound,
+    SafeArrayGetUBound, SafeArrayUnaccessData,
+};
+use windows::Win32::System::Variant::{
+    VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_ARRAY, VT_BOOL, VT_BSTR, VT_BYREF,
+    VT_DISPATCH, VT_EMPTY, VT_I2, VT_I4, VT_NULL, VT_R4, VT_R8, VT_UI4, VT_VARIANT, VariantClear,
+    VariantInit,
+};
+use windows::core::BSTR;
+
+use crate::apartment::StaApartment;
+use crate::dispatch::WindowsComObject;
+
+/// Owned `VARIANT` that calls `VariantClear` on drop.
+pub(crate) struct OwnedVariant(VARIANT);
+
+impl OwnedVariant {
+    pub(crate) fn empty() -> Self {
+        // SAFETY: `VariantInit` initializes a fresh empty `VARIANT` structure.
+        let v = unsafe { VariantInit() };
+        Self(v)
+    }
+
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut VARIANT {
+        &raw mut self.0
+    }
+
+    pub(crate) fn as_raw(&self) -> &VARIANT {
+        &self.0
+    }
+
+    fn from_parts(vt: VARENUM, payload: VARIANT_0_0_0) -> Self {
+        Self(VARIANT {
+            Anonymous: VARIANT_0 {
+                Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                    vt,
+                    wReserved1: 0,
+                    wReserved2: 0,
+                    wReserved3: 0,
+                    Anonymous: payload,
+                }),
+            },
+        })
+    }
+}
+
+impl Drop for OwnedVariant {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was initialized by `VariantInit` or valid `from_parts` constructors
+        // and owns any embedded `BSTR`/`SAFEARRAY`/`IDispatch` (and does not free `VT_BYREF` targets).
+        unsafe {
+            let _ = VariantClear(&raw mut self.0);
+        }
+    }
+}
+
+/// Owned 1D `SAFEARRAY` pointer destroyed via `SafeArrayDestroy` on drop.
+pub(crate) struct OwnedSafeArray {
+    ptr: NonNull<SAFEARRAY>,
+}
+
+impl OwnedSafeArray {
+    fn create_vector(vt: VARENUM, len: usize, operation: &'static str) -> Result<Self> {
+        let count = u32::try_from(len).map_err(|_| Error::InvalidArgument {
+            parameter: "len",
+            reason: format!("SAFEARRAY length {len} exceeds u32::MAX"),
+        })?;
+        // SAFETY: `SafeArrayCreateVector` allocates a 1D `SAFEARRAY` with lower bound 0 and `count` elements.
+        let raw = unsafe { SafeArrayCreateVector(vt, 0, count) };
+        NonNull::new(raw)
+            .map(|ptr| Self { ptr })
+            .ok_or_else(|| Error::Com {
+                operation,
+                hresult: -2_147_024_882, // E_OUTOFMEMORY
+                message: "SafeArrayCreateVector returned null".to_string(),
+            })
+    }
+}
+
+impl Drop for OwnedSafeArray {
+    fn drop(&mut self) {
+        // SAFETY: `self.ptr` was allocated by `SafeArrayCreateVector` and has not yet been destroyed.
+        unsafe {
+            let _ = SafeArrayDestroy(self.ptr.as_ptr());
+        }
+    }
+}
+
+/// Backing storage for one `IDispatch::Invoke` argument.
+///
+/// Heap-boxed targets keep stable addresses even while stored inside a `Vec`.
+pub(crate) enum PreparedArg {
+    In(OwnedVariant),
+    OutI32 {
+        storage: Box<i32>,
+        variant: VARIANT,
+    },
+    OutF64 {
+        storage: Box<f64>,
+        variant: VARIANT,
+    },
+    OutBool {
+        storage: Box<VARIANT_BOOL>,
+        variant: VARIANT,
+    },
+    OutString {
+        storage: Box<BSTR>,
+        variant: VARIANT,
+    },
+    OutArray {
+        kind: ArrayOutKind,
+        original: OwnedSafeArray,
+        ptr_slot: Box<*mut SAFEARRAY>,
+        variant: VARIANT,
+    },
+}
+
+impl PreparedArg {
+    pub(crate) fn from_invoke_arg(arg: &InvokeArg) -> Result<Self> {
+        match arg {
+            InvokeArg::In(val) => Ok(Self::In(com_value_to_owned_variant(val)?)),
+            InvokeArg::OutScalar(ScalarOutKind::I32) => {
+                let mut storage = Box::new(0_i32);
+                let variant = byref_variant(
+                    VARENUM(VT_I4.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        plVal: &raw mut *storage,
+                    },
+                );
+                Ok(Self::OutI32 { storage, variant })
+            }
+            InvokeArg::OutScalar(ScalarOutKind::F64) => {
+                let mut storage = Box::new(0.0_f64);
+                let variant = byref_variant(
+                    VARENUM(VT_R8.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pdblVal: &raw mut *storage,
+                    },
+                );
+                Ok(Self::OutF64 { storage, variant })
+            }
+            InvokeArg::OutScalar(ScalarOutKind::Bool) => {
+                let mut storage = Box::new(VARIANT_FALSE);
+                let variant = byref_variant(
+                    VARENUM(VT_BOOL.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pboolVal: &raw mut *storage,
+                    },
+                );
+                Ok(Self::OutBool { storage, variant })
+            }
+            InvokeArg::OutScalar(ScalarOutKind::String) => {
+                let mut storage = Box::new(BSTR::new());
+                let variant = byref_variant(
+                    VARENUM(VT_BSTR.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pbstrVal: &raw mut *storage,
+                    },
+                );
+                Ok(Self::OutString { storage, variant })
+            }
+            InvokeArg::OutArray { kind, len } => {
+                let elem_vt = match kind {
+                    ArrayOutKind::I32 => VT_I4,
+                    ArrayOutKind::F64 => VT_R8,
+                    ArrayOutKind::String => VT_BSTR,
+                };
+                let original = OwnedSafeArray::create_vector(elem_vt, *len, "OutArray")?;
+                let mut ptr_slot = Box::new(original.ptr.as_ptr());
+                let variant = byref_variant(
+                    VARENUM(VT_ARRAY.0 | elem_vt.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pparray: &raw mut *ptr_slot,
+                    },
+                );
+                Ok(Self::OutArray {
+                    kind: *kind,
+                    original,
+                    ptr_slot,
+                    variant,
+                })
+            }
+        }
+    }
+
+    pub(crate) fn raw_variant(&self) -> VARIANT {
+        match self {
+            Self::In(owned) => owned.as_raw().clone(),
+            Self::OutI32 { variant, .. }
+            | Self::OutF64 { variant, .. }
+            | Self::OutBool { variant, .. }
+            | Self::OutString { variant, .. }
+            | Self::OutArray { variant, .. } => variant.clone(),
+        }
+    }
+
+    pub(crate) fn into_out_value(self, operation: &'static str) -> Result<Option<ComValue>> {
+        match self {
+            Self::In(_) => Ok(None),
+            Self::OutI32 { storage, .. } => Ok(Some(ComValue::I32(*storage))),
+            Self::OutF64 { storage, .. } => Ok(Some(ComValue::F64(*storage))),
+            Self::OutBool { storage, .. } => Ok(Some(ComValue::Bool(*storage != VARIANT_FALSE))),
+            Self::OutString { storage, .. } => Ok(Some(ComValue::String(storage.to_string()))),
+            Self::OutArray {
+                kind,
+                original,
+                ptr_slot,
+                ..
+            } => {
+                let current_ptr = *ptr_slot;
+                if current_ptr.is_null() {
+                    return Ok(Some(empty_array_for_kind(kind)));
+                }
+                // SAFETY: `current_ptr` is a valid non-null 1D `SAFEARRAY` owned by `original`
+                // (if unchanged) or returned by COM (if replaced).
+                let value = unsafe { read_safearray_with_kind(current_ptr, kind, operation) };
+                if current_ptr != original.ptr.as_ptr() {
+                    // COM replaced `*pparray`; destroy the new array we received after reading it.
+                    // SAFETY: `current_ptr` is non-null and distinct from `original.ptr`.
+                    unsafe {
+                        let _ = SafeArrayDestroy(current_ptr);
+                    }
+                }
+                value.map(Some)
+            }
+        }
+    }
+}
+
+fn empty_array_for_kind(kind: ArrayOutKind) -> ComValue {
+    match kind {
+        ArrayOutKind::I32 => ComValue::I32Array(Vec::new()),
+        ArrayOutKind::F64 => ComValue::F64Array(Vec::new()),
+        ArrayOutKind::String => ComValue::StringArray(Vec::new()),
+    }
+}
+
+fn byref_variant(vt: VARENUM, payload: VARIANT_0_0_0) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: payload,
+            }),
+        },
+    }
+}
+
+fn com_value_to_owned_variant(val: &ComValue) -> Result<OwnedVariant> {
+    match val {
+        ComValue::Empty => Ok(OwnedVariant::empty()),
+        ComValue::Bool(b) => Ok(OwnedVariant::from_parts(
+            VT_BOOL,
+            VARIANT_0_0_0 {
+                boolVal: if *b { VARIANT_TRUE } else { VARIANT_FALSE },
+            },
+        )),
+        ComValue::I32(n) => Ok(OwnedVariant::from_parts(VT_I4, VARIANT_0_0_0 { lVal: *n })),
+        ComValue::F64(f) => Ok(OwnedVariant::from_parts(
+            VT_R8,
+            VARIANT_0_0_0 { dblVal: *f },
+        )),
+        ComValue::String(s) => {
+            let bstr = BSTR::from(s.as_str());
+            Ok(OwnedVariant::from_parts(
+                VT_BSTR,
+                VARIANT_0_0_0 {
+                    bstrVal: ManuallyDrop::new(bstr),
+                },
+            ))
+        }
+        ComValue::I32Array(_)
+        | ComValue::F64Array(_)
+        | ComValue::StringArray(_)
+        | ComValue::Object(_) => Err(Error::InvalidArgument {
+            parameter: "args",
+            reason: format!("unsupported `[in]` argument type `{}`", val.kind_name()),
+        }),
+    }
+}
+
+/// Converts a COM `VARIANT` result into an OS-independent [`ComValue`].
+pub(crate) fn variant_to_com_value(
+    variant: &VARIANT,
+    apartment: &Rc<StaApartment>,
+    operation: &'static str,
+) -> Result<ComValue> {
+    // SAFETY: Reading `variant.Anonymous.Anonymous` is valid for any initialized `VARIANT`.
+    let inner = unsafe { &*variant.Anonymous.Anonymous };
+    let vt = inner.vt;
+
+    if vt == VT_EMPTY || vt == VT_NULL {
+        return Ok(ComValue::Empty);
+    }
+
+    if (vt.0 & VT_ARRAY.0) != 0 {
+        let base_vt = VARENUM(vt.0 & !VT_ARRAY.0 & !VT_BYREF.0);
+        // SAFETY: `vt` includes `VT_ARRAY`, so `parray` or `pparray` is the active union arm.
+        let psa = unsafe {
+            if (vt.0 & VT_BYREF.0) != 0 {
+                let p = inner.Anonymous.pparray;
+                if p.is_null() { ptr::null_mut() } else { *p }
+            } else {
+                inner.Anonymous.parray
+            }
+        };
+        if psa.is_null() {
+            return match base_vt {
+                x if x == VT_I4 || x == VT_I2 => Ok(ComValue::I32Array(Vec::new())),
+                x if x == VT_R8 || x == VT_R4 => Ok(ComValue::F64Array(Vec::new())),
+                x if x == VT_BSTR => Ok(ComValue::StringArray(Vec::new())),
+                _ => Err(Error::TypeMismatch {
+                    operation,
+                    expected: "supported SAFEARRAY element type",
+                    actual: format!("VT_ARRAY({})", base_vt.0),
+                }),
+            };
+        }
+        return match base_vt {
+            x if x == VT_I4 => unsafe {
+                read_safearray_with_kind(psa, ArrayOutKind::I32, operation)
+            },
+            x if x == VT_R8 => unsafe {
+                read_safearray_with_kind(psa, ArrayOutKind::F64, operation)
+            },
+            x if x == VT_BSTR => unsafe {
+                read_safearray_with_kind(psa, ArrayOutKind::String, operation)
+            },
+            _ => Err(Error::TypeMismatch {
+                operation,
+                expected: "VT_I4, VT_R8, or VT_BSTR SAFEARRAY",
+                actual: format!("VT_ARRAY({})", base_vt.0),
+            }),
+        };
+    }
+
+    if vt == VT_VARIANT || vt == VARENUM(VT_VARIANT.0 | VT_BYREF.0) {
+        // SAFETY: `vt` is `VT_VARIANT | VT_BYREF`, so `pvarVal` points to a valid `VARIANT`.
+        let nested = unsafe { inner.Anonymous.pvarVal };
+        if nested.is_null() {
+            return Ok(ComValue::Empty);
+        }
+        // SAFETY: Non-null `pvarVal` points to an initialized nested `VARIANT`.
+        return variant_to_com_value(unsafe { &*nested }, apartment, operation);
+    }
+
+    // SAFETY: Each branch reads the union field matching the verified `vt` tag.
+    unsafe {
+        match vt {
+            x if x == VT_BOOL => Ok(ComValue::Bool(inner.Anonymous.boolVal != VARIANT_FALSE)),
+            x if x == VT_I4 => Ok(ComValue::I32(inner.Anonymous.lVal)),
+            x if x == VT_I2 => Ok(ComValue::I32(i32::from(inner.Anonymous.iVal))),
+            x if x == VT_UI4 => i32::try_from(inner.Anonymous.ulVal)
+                .map(ComValue::I32)
+                .map_err(|_| Error::TypeMismatch {
+                    operation,
+                    expected: "i32-compatible VT_UI4",
+                    actual: inner.Anonymous.ulVal.to_string(),
+                }),
+            x if x == VT_R8 => Ok(ComValue::F64(inner.Anonymous.dblVal)),
+            x if x == VT_R4 => Ok(ComValue::F64(f64::from(inner.Anonymous.fltVal))),
+            x if x == VT_BSTR => Ok(ComValue::String(inner.Anonymous.bstrVal.to_string())),
+            x if x == VT_DISPATCH => {
+                let disp: Option<IDispatch> = (*inner.Anonymous.pdispVal).clone();
+                match disp {
+                    Some(obj) => Ok(ComValue::Object(WindowsComObject::new(
+                        obj,
+                        Rc::clone(apartment),
+                    ))),
+                    None => Ok(ComValue::Empty),
+                }
+            }
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "supported COM VARIANT type",
+                actual: format!("VARENUM({})", other.0),
+            }),
+        }
+    }
+}
+
+/// Reads elements from a 1D `SAFEARRAY`.
+///
+/// # Safety
+/// `psa` must point to a valid 1D `SAFEARRAY` whose element type matches `kind`.
+unsafe fn read_safearray_with_kind(
+    psa: *const SAFEARRAY,
+    kind: ArrayOutKind,
+    operation: &'static str,
+) -> Result<ComValue> {
+    // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer.
+    let lbound = unsafe { SafeArrayGetLBound(psa, 1) }.map_err(|err| Error::Com {
+        operation,
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+    // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer.
+    let ubound = unsafe { SafeArrayGetUBound(psa, 1) }.map_err(|err| Error::Com {
+        operation,
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+
+    if ubound < lbound {
+        return Ok(empty_array_for_kind(kind));
+    }
+
+    let len_i64 = i64::from(ubound) - i64::from(lbound) + 1;
+    let len = usize::try_from(len_i64).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected: "non-negative SAFEARRAY length",
+        actual: len_i64.to_string(),
+    })?;
+
+    if len == 0 {
+        return Ok(empty_array_for_kind(kind));
+    }
+
+    let mut raw_data: *mut c_void = ptr::null_mut();
+    // SAFETY: `psa` is valid and non-empty; `SafeArrayAccessData` locks the array data buffer.
+    unsafe { SafeArrayAccessData(psa, &raw mut raw_data) }.map_err(|err| Error::Com {
+        operation,
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+
+    let result = match kind {
+        ArrayOutKind::I32 => {
+            // SAFETY: Buffer contains `len` contiguous `i32` elements while locked.
+            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<i32>(), len) };
+            Ok(ComValue::I32Array(slice.to_vec()))
+        }
+        ArrayOutKind::F64 => {
+            // SAFETY: Buffer contains `len` contiguous `f64` elements while locked.
+            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<f64>(), len) };
+            Ok(ComValue::F64Array(slice.to_vec()))
+        }
+        ArrayOutKind::String => {
+            // SAFETY: Buffer contains `len` contiguous `BSTR` slots while locked.
+            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<BSTR>(), len) };
+            Ok(ComValue::StringArray(
+                slice.iter().map(ToString::to_string).collect(),
+            ))
+        }
+    };
+
+    // SAFETY: Always balance `SafeArrayAccessData` with `SafeArrayUnaccessData`.
+    let unaccess = unsafe { SafeArrayUnaccessData(psa) };
+    if let Err(err) = unaccess {
+        return Err(Error::Com {
+            operation,
+            hresult: err.code().0,
+            message: err.message(),
+        });
+    }
+
+    result
+}
