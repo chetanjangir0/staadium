@@ -1172,6 +1172,29 @@ impl MemberLoadDirection {
             }),
         }
     }
+
+    /// Maps a 0-based `OpenSTAAD` element direction code (`0..=8`) to [`MemberLoadDirection`].
+    pub fn try_from_zero_based_code(
+        code: i32,
+        operation: &'static str,
+    ) -> crate::error::Result<Self> {
+        match code {
+            0 => Ok(Self::LocalX),
+            1 => Ok(Self::LocalY),
+            2 => Ok(Self::LocalZ),
+            3 => Ok(Self::GlobalX),
+            4 => Ok(Self::GlobalY),
+            5 => Ok(Self::GlobalZ),
+            6 => Ok(Self::ProjectedX),
+            7 => Ok(Self::ProjectedY),
+            8 => Ok(Self::ProjectedZ),
+            other => Err(crate::error::Error::TypeMismatch {
+                operation,
+                expected: "element load direction code 0..=8",
+                actual: other.to_string(),
+            }),
+        }
+    }
 }
 
 /// Strongly typed section/thickness property definition ID returned by `Create*Property*`.

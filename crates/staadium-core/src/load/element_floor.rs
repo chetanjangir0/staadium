@@ -221,7 +221,10 @@ impl Load {
         let mut loads = Vec::with_capacity(count);
         for i in 0..dirs.len().min(p.len()).min(x.len()).min(y.len()) {
             loads.push(ElementConcLoad {
-                direction: MemberLoadDirection::try_from_code(dirs[i], "GetElementConcLoads")?,
+                direction: MemberLoadDirection::try_from_zero_based_code(
+                    dirs[i],
+                    "GetElementConcLoads",
+                )?,
                 pressure: p[i],
                 x: x[i],
                 y: y[i],
@@ -645,7 +648,7 @@ mod tests {
             Ok(InvokeResult {
                 return_value: ComValue::I32(1),
                 out_values: vec![
-                    ComValue::I32Array(vec![3]),
+                    ComValue::I32Array(vec![2]),
                     ComValue::F64Array(vec![-10.0]),
                     ComValue::F64Array(vec![0.25]),
                     ComValue::F64Array(vec![0.5]),

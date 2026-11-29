@@ -225,9 +225,11 @@ impl Load {
     }
 
     /// Returns element pressure load parameters for the 0-based `load_index` item
-    /// in the active load case.
+    /// in the active load case, or `None` if `OpenSTAAD` reports `false` / `0`.
+    ///
+    /// Note: `OpenSTAAD`'s `GetElementLoadInfo` returns 0-based direction codes (`0..=8`).
     #[doc(alias = "GetElementLoadInfo")]
-    pub fn element_load_info(&self, load_index: usize) -> Result<ElementLoadInfo> {
+    pub fn element_load_info(&self, load_index: usize) -> Result<Option<ElementLoadInfo>> {
         let idx = checked_i32_len(load_index, "load_index")?;
         let res = self.inner.invoke(
             "GetElementLoadInfo",
@@ -245,6 +247,9 @@ impl Load {
             ],
         )?;
         check_optional_status(&res.return_value)?;
+        if matches!(res.return_value, ComValue::Bool(false) | ComValue::I32(0)) {
+            return Ok(None);
+        }
         let (_, mut outs) = res.into_out_values("GetElementLoadInfo", 3)?;
         let dir_code = outs.remove(0).as_i32("GetElementLoadInfo")?;
         let pressures = vec_into_fixed::<f64, 4>(
@@ -255,11 +260,14 @@ impl Load {
             outs.remove(0).into_f64_array("GetElementLoadInfo")?,
             "GetElementLoadInfo",
         )?;
-        Ok(ElementLoadInfo {
-            direction: MemberLoadDirection::try_from_code(dir_code, "GetElementLoadInfo")?,
+        Ok(Some(ElementLoadInfo {
+            direction: MemberLoadDirection::try_from_zero_based_code(
+                dir_code,
+                "GetElementLoadInfo",
+            )?,
             pressures,
             coordinates,
-        })
+        }))
     }
 }
 
@@ -379,7 +387,7 @@ mod tests {
             Ok(InvokeResult {
                 return_value: ComValue::I32(1),
                 out_values: vec![
-                    ComValue::I32(3),
+                    ComValue::I32(2),
                     ComValue::F64Array(vec![-4.5, 0.0, 0.0, 0.0]),
                     ComValue::F64Array(vec![0.0, 0.0, 1.0, 1.0]),
                 ],
@@ -414,11 +422,11 @@ mod tests {
         );
         assert_eq!(
             load.element_load_info(0)?,
-            ElementLoadInfo {
+            Some(ElementLoadInfo {
                 direction: MemberLoadDirection::LocalZ,
                 pressures: [-4.5, 0.0, 0.0, 0.0],
                 coordinates: [0.0, 0.0, 1.0, 1.0],
-            }
+            })
         );
         Ok(())
     }
