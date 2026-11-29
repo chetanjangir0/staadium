@@ -4,6 +4,7 @@
 //! either `staadium-com` (Windows `IDispatch`) or `MockTransport` (WSL/unit tests)
 //! through [`ComTransport`] and [`ComObject`].
 
+use std::any::Any;
 use std::fmt;
 use std::rc::Rc;
 
@@ -71,6 +72,8 @@ pub enum ComValue {
     F64Array(Vec<f64>),
     /// 1D `SAFEARRAY` of `String`.
     StringArray(Vec<String>),
+    /// 1D `SAFEARRAY` of heterogeneous `VARIANT` values (`VT_ARRAY | VT_VARIANT`).
+    VariantArray(Vec<ComValue>),
     /// Sub-object `IDispatch` handle (e.g. `Geometry`, `Load`).
     Object(Rc<dyn ComObject>),
 }
@@ -86,6 +89,7 @@ impl fmt::Debug for ComValue {
             Self::I32Array(v) => f.debug_tuple("I32Array").field(v).finish(),
             Self::F64Array(v) => f.debug_tuple("F64Array").field(v).finish(),
             Self::StringArray(v) => f.debug_tuple("StringArray").field(v).finish(),
+            Self::VariantArray(v) => f.debug_tuple("VariantArray").field(v).finish(),
             Self::Object(_) => f.write_str("Object(<ComObject>)"),
         }
     }
@@ -104,6 +108,7 @@ impl ComValue {
             Self::I32Array(_) => "I32Array",
             Self::F64Array(_) => "F64Array",
             Self::StringArray(_) => "StringArray",
+            Self::VariantArray(_) => "VariantArray",
             Self::Object(_) => "Object",
         }
     }
@@ -244,8 +249,27 @@ pub trait ComObject: fmt::Debug {
     /// Reads a COM property (`DISPATCH_PROPERTYGET`), e.g. `Geometry` or `Load`.
     fn get_property(&self, name: &str) -> Result<ComValue>;
 
+    /// Reads an indexed/parameterized COM property (`DISPATCH_PROPERTYGET` with arguments).
+    fn get_property_with_args(&self, name: &str, args: &[InvokeArg]) -> Result<ComValue> {
+        let _ = (name, args);
+        Err(Error::UnsupportedPlatform)
+    }
+
     /// Invokes a COM method (`DISPATCH_METHOD`), passing `[in]` and `[out]` args.
     fn invoke(&self, name: &str, args: &[InvokeArg]) -> Result<InvokeResult>;
+
+    /// Instantiates a secondary COM `ProgID` (e.g. `StaadPro.MembSteelDgnParams`)
+    /// inside the same STA COM apartment as this object.
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        let _ = prog_id;
+        Err(Error::UnsupportedPlatform)
+    }
+
+    /// Internal runtime downcast hook used by platform COM backends to extract `IDispatch`.
+    #[doc(hidden)]
+    fn as_any(&self) -> Option<&dyn Any> {
+        None
+    }
 }
 
 /// Entrypoint seam for establishing a `STAAD.Pro` COM session.
@@ -258,6 +282,12 @@ pub trait ComTransport: fmt::Debug {
 
     /// Launches a fresh `STAAD.Pro` COM automation server (`CoCreateInstance`).
     fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
+        Err(Error::UnsupportedPlatform)
+    }
+
+    /// Instantiates a COM object by `ProgID` (e.g. `StaadPro.MembSteelDgnParams`).
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        let _ = prog_id;
         Err(Error::UnsupportedPlatform)
     }
 }

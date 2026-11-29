@@ -1,5 +1,6 @@
 //! Windows `IDispatch` automation wrapper with per-object `DISPID` caching.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr;
@@ -8,11 +9,13 @@ use std::rc::Rc;
 use staadium_core::{ComObject, Error, InvokeArg, InvokeResult, Result};
 use windows::Win32::Foundation::DISP_E_EXCEPTION;
 use windows::Win32::System::Com::{
-    DISPATCH_FLAGS, DISPATCH_METHOD, DISPATCH_PROPERTYGET, DISPPARAMS, EXCEPINFO, IDispatch,
+    CLSCTX, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, DISPATCH_FLAGS, DISPATCH_METHOD,
+    DISPATCH_PROPERTYGET, DISPPARAMS, EXCEPINFO, IDispatch,
 };
 use windows::core::{GUID, HSTRING, PCWSTR};
 
 use crate::apartment::StaApartment;
+use crate::rot::create_com_object_in_apartment;
 use crate::variant::{OwnedVariant, PreparedArg, variant_to_com_value};
 
 const LOCALE_USER_DEFAULT: u32 = 0x0400;
@@ -33,6 +36,10 @@ impl WindowsComObject {
             apartment,
             dispid_cache: RefCell::new(HashMap::new()),
         })
+    }
+
+    pub(crate) fn raw_dispatch(&self) -> &IDispatch {
+        &self.dispatch
     }
 
     fn dispid(&self, name: &str) -> Result<i32> {
@@ -174,7 +181,28 @@ impl ComObject for WindowsComObject {
         Ok(res.return_value)
     }
 
+    fn get_property_with_args(
+        &self,
+        name: &str,
+        args: &[InvokeArg],
+    ) -> Result<staadium_core::ComValue> {
+        let res = self.invoke_raw(name, DISPATCH_PROPERTYGET, args)?;
+        Ok(res.return_value)
+    }
+
     fn invoke(&self, name: &str, args: &[InvokeArg]) -> Result<InvokeResult> {
         self.invoke_raw(name, DISPATCH_METHOD, args)
+    }
+
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        create_com_object_in_apartment(
+            prog_id,
+            &self.apartment,
+            CLSCTX(CLSCTX_INPROC_SERVER.0 | CLSCTX_LOCAL_SERVER.0),
+        )
+    }
+
+    fn as_any(&self) -> Option<&dyn Any> {
+        Some(self)
     }
 }

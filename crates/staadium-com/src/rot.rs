@@ -5,13 +5,38 @@ use std::rc::Rc;
 use staadium_core::{ComObject, ComTransport, ComValue, Error, InvokeArg, Result};
 use windows::Win32::Foundation::MK_E_UNAVAILABLE;
 use windows::Win32::System::Com::{
-    CLSCTX_LOCAL_SERVER, CLSIDFromProgID, CoCreateInstance, IDispatch,
+    CLSCTX, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CLSIDFromProgID, CoCreateInstance, IDispatch,
 };
 use windows::Win32::System::Ole::GetActiveObject;
-use windows::core::{Interface, w};
+use windows::core::{HSTRING, Interface, PCWSTR, w};
 
 use crate::apartment::StaApartment;
 use crate::dispatch::WindowsComObject;
+
+/// Instantiates a COM object implementing `IDispatch` in an existing STA `apartment`.
+pub(crate) fn create_com_object_in_apartment(
+    prog_id: &str,
+    apartment: &Rc<StaApartment>,
+    clsctx: CLSCTX,
+) -> Result<Rc<dyn ComObject>> {
+    let wide = HSTRING::from(prog_id);
+    // SAFETY: `wide` is a null-terminated UTF-16 ProgID string for the duration of this call.
+    let clsid = unsafe { CLSIDFromProgID(PCWSTR(wide.as_ptr())) }.map_err(|err| Error::Com {
+        operation: "CLSIDFromProgID",
+        hresult: err.code().0,
+        message: format!("ProgID `{prog_id}` lookup failed: {}", err.message()),
+    })?;
+
+    // SAFETY: `clsid` is valid and `apartment` initialized STA COM on the calling thread.
+    let dispatch: IDispatch =
+        unsafe { CoCreateInstance(&raw const clsid, None, clsctx) }.map_err(|err| Error::Com {
+            operation: "CoCreateInstance",
+            hresult: err.code().0,
+            message: format!("ProgID `{prog_id}` creation failed: {}", err.message()),
+        })?;
+
+    Ok(WindowsComObject::new(dispatch, Rc::clone(apartment)))
+}
 
 /// Windows COM transport connecting to `StaadPro.OpenSTAAD` via `IDispatch`.
 #[derive(Debug, Default, Clone, Copy)]
@@ -64,25 +89,15 @@ impl ComTransport for WindowsComTransport {
 
     fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
         let apartment = Rc::new(StaApartment::init()?);
+        create_com_object_in_apartment("StaadPro.OpenSTAAD", &apartment, CLSCTX_LOCAL_SERVER)
+    }
 
-        // SAFETY: `w!("StaadPro.OpenSTAAD")` is a static null-terminated UTF-16 ProgID string.
-        let clsid =
-            unsafe { CLSIDFromProgID(w!("StaadPro.OpenSTAAD")) }.map_err(|err| Error::Com {
-                operation: "CLSIDFromProgID",
-                hresult: err.code().0,
-                message: err.message(),
-            })?;
-
-        // SAFETY: `clsid` is valid and `apartment` initialized STA COM on the calling thread.
-        let dispatch: IDispatch =
-            unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_LOCAL_SERVER) }.map_err(
-                |err| Error::Com {
-                    operation: "CoCreateInstance",
-                    hresult: err.code().0,
-                    message: err.message(),
-                },
-            )?;
-
-        Ok(WindowsComObject::new(dispatch, apartment))
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        let apartment = Rc::new(StaApartment::init()?);
+        create_com_object_in_apartment(
+            prog_id,
+            &apartment,
+            CLSCTX(CLSCTX_INPROC_SERVER.0 | CLSCTX_LOCAL_SERVER.0),
+        )
     }
 }

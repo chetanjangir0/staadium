@@ -17,6 +17,7 @@ pub struct RecordedCall {
 }
 
 type InvokeHandler = Box<dyn Fn(&[InvokeArg]) -> Result<InvokeResult>>;
+type PropertyHandler = Box<dyn Fn(&[InvokeArg]) -> Result<ComValue>>;
 
 enum MockResponder {
     Queue(VecDeque<Result<InvokeResult>>),
@@ -26,7 +27,9 @@ enum MockResponder {
 struct MockObjectState {
     label: String,
     properties: BTreeMap<String, Result<ComValue>>,
+    indexed_properties: BTreeMap<String, PropertyHandler>,
     methods: BTreeMap<String, MockResponder>,
+    creatable_objects: BTreeMap<String, Result<Rc<MockObject>>>,
     calls: Vec<RecordedCall>,
 }
 
@@ -53,7 +56,9 @@ impl MockObject {
             state: RefCell::new(MockObjectState {
                 label: label.into(),
                 properties: BTreeMap::new(),
+                indexed_properties: BTreeMap::new(),
                 methods: BTreeMap::new(),
+                creatable_objects: BTreeMap::new(),
                 calls: Vec::new(),
             }),
         })
@@ -79,6 +84,29 @@ impl MockObject {
     pub fn set_property(&self, name: impl Into<String>, value: Result<ComValue>) -> Result<()> {
         let mut state = self.borrow_state_mut("MockObject::set_property")?;
         state.properties.insert(name.into(), value);
+        Ok(())
+    }
+
+    /// Registers an indexed/parameterized property handler (e.g. `"Name"` with index arg).
+    pub fn set_indexed_property<F>(&self, name: impl Into<String>, handler: F) -> Result<()>
+    where
+        F: Fn(&[InvokeArg]) -> Result<ComValue> + 'static,
+    {
+        let mut state = self.borrow_state_mut("MockObject::set_indexed_property")?;
+        state
+            .indexed_properties
+            .insert(name.into(), Box::new(handler));
+        Ok(())
+    }
+
+    /// Registers a mock object factory response for `ComObject::create_object(prog_id)`.
+    pub fn set_creatable_object(
+        &self,
+        prog_id: impl Into<String>,
+        object: Result<Rc<Self>>,
+    ) -> Result<()> {
+        let mut state = self.borrow_state_mut("MockObject::set_creatable_object")?;
+        state.creatable_objects.insert(prog_id.into(), object);
         Ok(())
     }
 
@@ -137,6 +165,30 @@ impl ComObject for MockObject {
         }
     }
 
+    fn get_property_with_args(&self, name: &str, args: &[InvokeArg]) -> Result<ComValue> {
+        let mut state = self.borrow_state_mut("MockObject::get_property_with_args")?;
+        state.calls.push(RecordedCall {
+            name: name.to_string(),
+            args: Some(args.to_vec()),
+        });
+        if let Some(handler) = state.indexed_properties.get(name) {
+            return handler(args);
+        }
+        if args.is_empty()
+            && let Some(val) = state.properties.get(name)
+        {
+            return val.clone();
+        }
+        Err(Error::Com {
+            operation: "get_property_with_args",
+            hresult: -2_147_352_570, // DISP_E_UNKNOWNNAME
+            message: format!(
+                "unknown mock indexed property `{name}` on `{}`",
+                state.label
+            ),
+        })
+    }
+
     fn invoke(&self, name: &str, args: &[InvokeArg]) -> Result<InvokeResult> {
         let mut state = self.borrow_state_mut("MockObject::invoke")?;
         state.calls.push(RecordedCall {
@@ -159,6 +211,19 @@ impl ComObject for MockObject {
             }),
         }
     }
+
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        let state = self.borrow_state("MockObject::create_object")?;
+        match state.creatable_objects.get(prog_id) {
+            Some(Ok(obj)) => Ok(Rc::clone(obj) as Rc<dyn ComObject>),
+            Some(Err(err)) => Err(err.clone()),
+            None => Err(Error::Com {
+                operation: "create_object",
+                hresult: -2_147_221_005, // CO_E_CLASSSTRING
+                message: format!("unregistered mock ProgID `{prog_id}` on `{}`", state.label),
+            }),
+        }
+    }
 }
 
 /// Scriptable [`ComTransport`] returning a mock root object.
@@ -166,6 +231,7 @@ impl ComObject for MockObject {
 pub struct MockTransport {
     root: Result<Rc<MockObject>>,
     opened_files: RefCell<Vec<String>>,
+    creatable_objects: RefCell<BTreeMap<String, Result<Rc<MockObject>>>>,
 }
 
 impl MockTransport {
@@ -175,6 +241,7 @@ impl MockTransport {
         Self {
             root: Ok(root),
             opened_files: RefCell::new(Vec::new()),
+            creatable_objects: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -184,7 +251,26 @@ impl MockTransport {
         Self {
             root: Err(err),
             opened_files: RefCell::new(Vec::new()),
+            creatable_objects: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// Registers a mock object for [`ComTransport::create_object`].
+    pub fn set_creatable_object(
+        &self,
+        prog_id: impl Into<String>,
+        object: Result<Rc<MockObject>>,
+    ) -> Result<()> {
+        let mut guard = self
+            .creatable_objects
+            .try_borrow_mut()
+            .map_err(|_| Error::Com {
+                operation: "MockTransport::set_creatable_object",
+                hresult: -1,
+                message: "mock state already borrowed".to_string(),
+            })?;
+        guard.insert(prog_id.into(), object);
+        Ok(())
     }
 
     /// Returns file paths passed to [`ComTransport::open_file`].
@@ -217,5 +303,25 @@ impl ComTransport for MockTransport {
 
     fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
         self.connect_active()
+    }
+
+    fn create_object(&self, prog_id: &str) -> Result<Rc<dyn ComObject>> {
+        let guard = self
+            .creatable_objects
+            .try_borrow()
+            .map_err(|_| Error::Com {
+                operation: "MockTransport::create_object",
+                hresult: -1,
+                message: "mock state already borrowed".to_string(),
+            })?;
+        match guard.get(prog_id) {
+            Some(Ok(obj)) => Ok(Rc::clone(obj) as Rc<dyn ComObject>),
+            Some(Err(err)) => Err(err.clone()),
+            None => Err(Error::Com {
+                operation: "create_object",
+                hresult: -2_147_221_005, // CO_E_CLASSSTRING
+                message: format!("unregistered mock ProgID `{prog_id}`"),
+            }),
+        }
     }
 }

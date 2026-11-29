@@ -320,7 +320,23 @@ fn com_value_to_owned_variant(val: &ComValue) -> Result<OwnedVariant> {
                 },
             ))
         }
-        ComValue::Object(_) => Err(Error::InvalidArgument {
+        ComValue::Object(obj) => {
+            let win_obj = obj
+                .as_any()
+                .and_then(|any| any.downcast_ref::<WindowsComObject>())
+                .ok_or_else(|| Error::InvalidArgument {
+                    parameter: "args",
+                    reason: "ComValue::Object is not a WindowsComObject".to_string(),
+                })?;
+            let disp = win_obj.raw_dispatch().clone();
+            Ok(OwnedVariant::from_parts(
+                VT_DISPATCH,
+                VARIANT_0_0_0 {
+                    pdispVal: ManuallyDrop::new(Some(disp)),
+                },
+            ))
+        }
+        ComValue::VariantArray(_) => Err(Error::InvalidArgument {
             parameter: "args",
             reason: format!("unsupported `[in]` argument type `{}`", val.kind_name()),
         }),
@@ -426,6 +442,7 @@ pub(crate) fn variant_to_com_value(
                 x if x == VT_I4 || x == VT_I2 => Ok(ComValue::I32Array(Vec::new())),
                 x if x == VT_R8 || x == VT_R4 => Ok(ComValue::F64Array(Vec::new())),
                 x if x == VT_BSTR => Ok(ComValue::StringArray(Vec::new())),
+                x if x == VT_VARIANT => Ok(ComValue::VariantArray(Vec::new())),
                 _ => Err(Error::TypeMismatch {
                     operation,
                     expected: "supported SAFEARRAY element type",
@@ -443,9 +460,10 @@ pub(crate) fn variant_to_com_value(
             x if x == VT_BSTR => unsafe {
                 read_safearray_with_kind(psa, ArrayOutKind::String, operation)
             },
+            x if x == VT_VARIANT => unsafe { read_variant_safearray(psa, apartment, operation) },
             _ => Err(Error::TypeMismatch {
                 operation,
-                expected: "VT_I4, VT_R8, or VT_BSTR SAFEARRAY",
+                expected: "VT_I4, VT_R8, VT_BSTR, or VT_VARIANT SAFEARRAY",
                 actual: format!("VT_ARRAY({})", base_vt.0),
             }),
         };
@@ -512,15 +530,19 @@ fn u32_to_com_i32(value: u32, operation: &'static str, expected: &'static str) -
         })
 }
 
-/// Reads elements from a 1D `SAFEARRAY`.
+/// Locks a 1D `SAFEARRAY` and decodes `len` elements via `decode`.
 ///
 /// # Safety
-/// `psa` must point to a valid 1D `SAFEARRAY` whose element type matches `kind`.
-unsafe fn read_safearray_with_kind(
+/// `psa` must point to a valid 1D `SAFEARRAY`.
+unsafe fn with_locked_safearray<F>(
     psa: *const SAFEARRAY,
-    kind: ArrayOutKind,
+    empty: ComValue,
     operation: &'static str,
-) -> Result<ComValue> {
+    decode: F,
+) -> Result<ComValue>
+where
+    F: FnOnce(*const c_void, usize) -> Result<ComValue>,
+{
     // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer.
     let lbound = unsafe { SafeArrayGetLBound(psa, 1) }.map_err(|err| Error::Com {
         operation,
@@ -535,7 +557,7 @@ unsafe fn read_safearray_with_kind(
     })?;
 
     if ubound < lbound {
-        return Ok(empty_array_for_kind(kind));
+        return Ok(empty);
     }
 
     let len_i64 = i64::from(ubound) - i64::from(lbound) + 1;
@@ -546,7 +568,7 @@ unsafe fn read_safearray_with_kind(
     })?;
 
     if len == 0 {
-        return Ok(empty_array_for_kind(kind));
+        return Ok(empty);
     }
 
     let mut raw_data: *mut c_void = ptr::null_mut();
@@ -557,25 +579,7 @@ unsafe fn read_safearray_with_kind(
         message: err.message(),
     })?;
 
-    let result = match kind {
-        ArrayOutKind::I32 => {
-            // SAFETY: Buffer contains `len` contiguous `i32` elements while locked.
-            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<i32>(), len) };
-            Ok(ComValue::I32Array(slice.to_vec()))
-        }
-        ArrayOutKind::F64 => {
-            // SAFETY: Buffer contains `len` contiguous `f64` elements while locked.
-            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<f64>(), len) };
-            Ok(ComValue::F64Array(slice.to_vec()))
-        }
-        ArrayOutKind::String => {
-            // SAFETY: Buffer contains `len` contiguous `BSTR` slots while locked.
-            let slice = unsafe { std::slice::from_raw_parts(raw_data.cast::<BSTR>(), len) };
-            Ok(ComValue::StringArray(
-                slice.iter().map(ToString::to_string).collect(),
-            ))
-        }
-    };
+    let result = decode(raw_data, len);
 
     // SAFETY: Always balance `SafeArrayAccessData` with `SafeArrayUnaccessData`.
     let unaccess = unsafe { SafeArrayUnaccessData(psa) };
@@ -588,6 +592,72 @@ unsafe fn read_safearray_with_kind(
     }
 
     result
+}
+
+/// Reads elements from a 1D `SAFEARRAY` of `VARIANT`s (`VT_ARRAY | VT_VARIANT`).
+///
+/// # Safety
+/// `psa` must point to a valid 1D `SAFEARRAY` whose elements are `VARIANT`.
+unsafe fn read_variant_safearray(
+    psa: *const SAFEARRAY,
+    apartment: &Rc<StaApartment>,
+    operation: &'static str,
+) -> Result<ComValue> {
+    // SAFETY: Caller guarantees `psa` is a valid 1D `VARIANT` `SAFEARRAY`.
+    unsafe {
+        with_locked_safearray(
+            psa,
+            ComValue::VariantArray(Vec::new()),
+            operation,
+            |raw_data, len| {
+                // SAFETY: Buffer contains `len` contiguous `VARIANT` elements while locked.
+                let slice = std::slice::from_raw_parts(raw_data.cast::<VARIANT>(), len);
+                let mut values = Vec::with_capacity(len);
+                for elem in slice {
+                    values.push(variant_to_com_value(elem, apartment, operation)?);
+                }
+                Ok(ComValue::VariantArray(values))
+            },
+        )
+    }
+}
+
+/// Reads elements from a 1D `SAFEARRAY`.
+///
+/// # Safety
+/// `psa` must point to a valid 1D `SAFEARRAY` whose element type matches `kind`.
+unsafe fn read_safearray_with_kind(
+    psa: *const SAFEARRAY,
+    kind: ArrayOutKind,
+    operation: &'static str,
+) -> Result<ComValue> {
+    // SAFETY: Caller guarantees `psa` is a valid 1D `SAFEARRAY` matching `kind`.
+    unsafe {
+        with_locked_safearray(
+            psa,
+            empty_array_for_kind(kind),
+            operation,
+            |raw_data, len| match kind {
+                ArrayOutKind::I32 => {
+                    // SAFETY: Buffer contains `len` contiguous `i32` elements while locked.
+                    let slice = std::slice::from_raw_parts(raw_data.cast::<i32>(), len);
+                    Ok(ComValue::I32Array(slice.to_vec()))
+                }
+                ArrayOutKind::F64 => {
+                    // SAFETY: Buffer contains `len` contiguous `f64` elements while locked.
+                    let slice = std::slice::from_raw_parts(raw_data.cast::<f64>(), len);
+                    Ok(ComValue::F64Array(slice.to_vec()))
+                }
+                ArrayOutKind::String => {
+                    // SAFETY: Buffer contains `len` contiguous `BSTR` slots while locked.
+                    let slice = std::slice::from_raw_parts(raw_data.cast::<BSTR>(), len);
+                    Ok(ComValue::StringArray(
+                        slice.iter().map(ToString::to_string).collect(),
+                    ))
+                }
+            },
+        )
+    }
 }
 
 #[cfg(test)]
