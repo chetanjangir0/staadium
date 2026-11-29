@@ -40,5 +40,5 @@ pub use types::{
     MemberEndForces, MemberLoadDirection, MinMaxExtrema, MomentDirection, NodeDisplacements,
     NodeId, NonlinearAnalysisOptions, NonlinearTargetDof, PlateId, PlateIncidence, Point3,
     PrintOption, ProfileSpecType, PropertyId, SectionCountry, ShearDirection, ShortJobInfo,
-    SupportId, SupportInfo, SupportReactions, SupportType,
+    SolidId, SolidIncidence, SupportId, SupportInfo, SupportReactions, SupportType,
 };

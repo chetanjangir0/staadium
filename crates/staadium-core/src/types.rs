@@ -743,6 +743,136 @@ pub struct PlateIncidence {
     pub d: Option<NodeId>,
 }
 
+impl PlateIncidence {
+    /// Constructs a 4-node quadrilateral plate incidence.
+    #[must_use]
+    pub fn quad(
+        a: impl Into<NodeId>,
+        b: impl Into<NodeId>,
+        c: impl Into<NodeId>,
+        d: impl Into<NodeId>,
+    ) -> Self {
+        Self {
+            a: a.into(),
+            b: b.into(),
+            c: c.into(),
+            d: Some(d.into()),
+        }
+    }
+
+    /// Constructs a 3-node triangular plate incidence.
+    #[must_use]
+    pub fn triangle(a: impl Into<NodeId>, b: impl Into<NodeId>, c: impl Into<NodeId>) -> Self {
+        Self {
+            a: a.into(),
+            b: b.into(),
+            c: c.into(),
+            d: None,
+        }
+    }
+}
+
+/// Strongly typed 3D solid finite-element identifier in a STAAD model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct SolidId(pub i32);
+
+impl SolidId {
+    /// Returns the raw integer solid number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for SolidId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<SolidId> for i32 {
+    fn from(value: SolidId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for SolidId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Corner node connectivity for a 4- to 8-node STAAD solid element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SolidIncidence {
+    /// Corner node A.
+    pub a: NodeId,
+    /// Corner node B.
+    pub b: NodeId,
+    /// Corner node C.
+    pub c: NodeId,
+    /// Corner node D.
+    pub d: NodeId,
+    /// Optional corner node E (`None` for 4-node tetrahedra).
+    pub e: Option<NodeId>,
+    /// Optional corner node F (`None` for 4- or 5-node solids).
+    pub f: Option<NodeId>,
+    /// Optional corner node G (`None` for 4- to 6-node solids).
+    pub g: Option<NodeId>,
+    /// Optional corner node H (`None` for 4- to 7-node solids).
+    pub h: Option<NodeId>,
+}
+
+impl SolidIncidence {
+    /// Constructs an 8-node hexahedral (brick) solid incidence.
+    #[must_use]
+    pub const fn hexahedron(nodes: [NodeId; 8]) -> Self {
+        Self {
+            a: nodes[0],
+            b: nodes[1],
+            c: nodes[2],
+            d: nodes[3],
+            e: Some(nodes[4]),
+            f: Some(nodes[5]),
+            g: Some(nodes[6]),
+            h: Some(nodes[7]),
+        }
+    }
+
+    /// Constructs a 6-node wedge/prism solid incidence (`g = None, h = None`).
+    #[must_use]
+    pub const fn prism(nodes: [NodeId; 6]) -> Self {
+        Self {
+            a: nodes[0],
+            b: nodes[1],
+            c: nodes[2],
+            d: nodes[3],
+            e: Some(nodes[4]),
+            f: Some(nodes[5]),
+            g: None,
+            h: None,
+        }
+    }
+
+    /// Constructs a 4-node tetrahedral solid incidence (`e..h = None`).
+    #[must_use]
+    pub const fn tetrahedron(nodes: [NodeId; 4]) -> Self {
+        Self {
+            a: nodes[0],
+            b: nodes[1],
+            c: nodes[2],
+            d: nodes[3],
+            e: None,
+            f: None,
+            g: None,
+            h: None,
+        }
+    }
+}
+
 /// Analysis execution status returned by `GetAnalysisStatus` and `AnalyzeEx`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

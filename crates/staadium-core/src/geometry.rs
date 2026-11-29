@@ -1,11 +1,16 @@
-//! Read-only `OpenSTAAD` `Geometry` automation wrapper.
+//! `OpenSTAAD` `Geometry` automation wrapper.
 
 use std::rc::Rc;
 
 use crate::error::{Error, Result};
-use crate::helpers::{check_optional_status, query_count, query_presized_i32_list};
+use crate::helpers::{
+    check_optional_status, check_truthy_status, query_count, query_presized_i32_list,
+};
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
-use crate::types::{BeamId, BeamIncidence, GroupType, NodeId, PlateId, PlateIncidence, Point3};
+use crate::types::{
+    BeamId, BeamIncidence, GroupType, NodeId, PlateId, PlateIncidence, Point3, SolidId,
+    SolidIncidence,
+};
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
 #[derive(Debug, Clone)]
@@ -450,6 +455,467 @@ impl Geometry {
         let (_, mut outs) = res.into_out_values("GetGroupEntities", 1)?;
         outs.remove(0).into_i32_array("GetGroupEntities")
     }
+
+    /// Returns the total number of solid finite elements in the active STAAD model.
+    #[doc(alias = "GetSolidCount")]
+    pub fn solid_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetSolidCount")
+    }
+
+    /// Returns all solid identifiers in the active STAAD model.
+    #[doc(alias = "GetSolidList")]
+    pub fn solid_ids(&self) -> Result<Vec<SolidId>> {
+        query_presized_i32_list(&*self.inner, "GetSolidCount", "GetSolidList")
+            .map(|ids| ids.into_iter().map(SolidId).collect())
+    }
+
+    /// Returns the 4- to 8-node connectivity (`a`..`d` plus optional `e`..`h`) for `solid`.
+    #[doc(alias = "GetSolidIncidence")]
+    pub fn solid_nodes(&self, solid: impl Into<SolidId>) -> Result<SolidIncidence> {
+        let res = self.inner.invoke(
+            "GetSolidIncidence",
+            &[
+                InvokeArg::In(ComValue::I32(solid.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, outs) = res.into_out_values("GetSolidIncidence", 8)?;
+        Ok(SolidIncidence {
+            a: NodeId(outs[0].as_i32("GetSolidIncidence")?),
+            b: NodeId(outs[1].as_i32("GetSolidIncidence")?),
+            c: NodeId(outs[2].as_i32("GetSolidIncidence")?),
+            d: NodeId(outs[3].as_i32("GetSolidIncidence")?),
+            e: optional_node(&outs[4], "GetSolidIncidence")?,
+            f: optional_node(&outs[5], "GetSolidIncidence")?,
+            g: optional_node(&outs[6], "GetSolidIncidence")?,
+            h: optional_node(&outs[7], "GetSolidIncidence")?,
+        })
+    }
+
+    /// Creates a plate with an explicit `plate` ID using corner `incidence`.
+    #[doc(alias = "CreatePlate")]
+    pub fn create_plate(&self, plate: impl Into<PlateId>, incidence: PlateIncidence) -> Result<()> {
+        let res = self.inner.invoke(
+            "CreatePlate",
+            &[
+                InvokeArg::In(ComValue::I32(plate.into().get())),
+                InvokeArg::In(ComValue::I32(incidence.a.get())),
+                InvokeArg::In(ComValue::I32(incidence.b.get())),
+                InvokeArg::In(ComValue::I32(incidence.c.get())),
+                InvokeArg::In(ComValue::I32(incidence.d.map_or(0, NodeId::get))),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Adds a plate using corner `incidence` and returns the STAAD-assigned [`PlateId`].
+    #[doc(alias = "AddPlate")]
+    pub fn add_plate(&self, incidence: PlateIncidence) -> Result<PlateId> {
+        let res = self.inner.invoke(
+            "AddPlate",
+            &[
+                InvokeArg::In(ComValue::I32(incidence.a.get())),
+                InvokeArg::In(ComValue::I32(incidence.b.get())),
+                InvokeArg::In(ComValue::I32(incidence.c.get())),
+                InvokeArg::In(ComValue::I32(incidence.d.map_or(0, NodeId::get))),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("AddPlate")?)?;
+        Ok(PlateId(id))
+    }
+
+    /// Deletes `plate` from the active model.
+    #[doc(alias = "DeletePlate")]
+    pub fn delete_plate(&self, plate: impl Into<PlateId>) -> Result<()> {
+        self.invoke_i32_void("DeletePlate", plate.into().get())
+    }
+
+    /// Returns the highest plate ID in the model, or `None` if no plates exist.
+    #[doc(alias = "GetLastPlateNo")]
+    pub fn last_plate_no(&self) -> Result<Option<PlateId>> {
+        self.last_entity_no("GetLastPlateNo")
+            .map(|id| id.map(PlateId))
+    }
+
+    /// Selects a single plate in the active model.
+    #[doc(alias = "SelectPlate")]
+    pub fn select_plate(&self, plate: impl Into<PlateId>) -> Result<bool> {
+        self.invoke_i32_bool("SelectPlate", plate.into().get())
+    }
+
+    /// Clears the current plate selection in the `STAAD.Pro` UI.
+    #[doc(alias = "ClearPlateSelection")]
+    pub fn clear_plate_selection(&self) -> Result<()> {
+        self.clear_selection("ClearPlateSelection")
+    }
+
+    /// Returns the number of currently selected plates in the `STAAD.Pro` UI.
+    #[doc(alias = "GetNoOfSelectedPlates")]
+    pub fn selected_plate_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetNoOfSelectedPlates")
+    }
+
+    /// Returns the currently selected plate identifiers, optionally sorted ascending.
+    #[doc(alias = "GetSelectedPlates")]
+    pub fn selected_plates(&self, sorted: bool) -> Result<Vec<PlateId>> {
+        self.query_selected_sorted_ids("GetNoOfSelectedPlates", "GetSelectedPlates", sorted)
+            .map(|ids| ids.into_iter().map(PlateId).collect())
+    }
+
+    /// Selects multiple plates in the active model via `[in] SAFEARRAY`.
+    #[doc(alias = "SelectMultiplePlates")]
+    pub fn select_multiple_plates(&self, plates: &[PlateId]) -> Result<bool> {
+        let raw_ids: Vec<i32> = plates.iter().map(|p| p.get()).collect();
+        self.invoke_i32_array_bool("SelectMultiplePlates", raw_ids)
+    }
+
+    /// Returns the number of corner nodes in `plate` (`3` for triangular, `4` for quad).
+    #[doc(alias = "GetPlateNodeCount")]
+    pub fn plate_node_count(&self, plate: impl Into<PlateId>) -> Result<usize> {
+        let res = self.inner.invoke(
+            "GetPlateNodeCount",
+            &[InvokeArg::In(ComValue::I32(plate.into().get()))],
+        )?;
+        let count = Error::check_status(res.return_value.as_i32("GetPlateNodeCount")?)?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetPlateNodeCount",
+            expected: "non-negative node count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the surface area of each requested plate in base length squared units.
+    #[doc(alias = "GetAreaOfPlates")]
+    pub fn area_of_plates(&self, plates: &[PlateId]) -> Result<Vec<f64>> {
+        if plates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let raw_ids: Vec<i32> = plates.iter().map(|p| p.get()).collect();
+        let res = self.inner.invoke(
+            "GetAreaOfPlates",
+            &[
+                InvokeArg::In(ComValue::I32Array(raw_ids)),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::F64,
+                    len: plates.len(),
+                },
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetAreaOfPlates", 1)?;
+        outs.remove(0).into_f64_array("GetAreaOfPlates")
+    }
+
+    /// Creates a solid element with an explicit `solid` ID using corner `incidence`.
+    #[doc(alias = "CreateSolid")]
+    pub fn create_solid(&self, solid: impl Into<SolidId>, incidence: SolidIncidence) -> Result<()> {
+        let res = self.inner.invoke(
+            "CreateSolid",
+            &[
+                InvokeArg::In(ComValue::I32(solid.into().get())),
+                InvokeArg::In(ComValue::I32(incidence.a.get())),
+                InvokeArg::In(ComValue::I32(incidence.b.get())),
+                InvokeArg::In(ComValue::I32(incidence.c.get())),
+                InvokeArg::In(ComValue::I32(incidence.d.get())),
+                InvokeArg::In(ComValue::I32(incidence.e.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.f.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.g.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.h.map_or(0, NodeId::get))),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Adds a solid element using corner `incidence` and returns the STAAD-assigned [`SolidId`].
+    #[doc(alias = "AddSolid")]
+    pub fn add_solid(&self, incidence: SolidIncidence) -> Result<SolidId> {
+        let res = self.inner.invoke(
+            "AddSolid",
+            &[
+                InvokeArg::In(ComValue::I32(incidence.a.get())),
+                InvokeArg::In(ComValue::I32(incidence.b.get())),
+                InvokeArg::In(ComValue::I32(incidence.c.get())),
+                InvokeArg::In(ComValue::I32(incidence.d.get())),
+                InvokeArg::In(ComValue::I32(incidence.e.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.f.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.g.map_or(0, NodeId::get))),
+                InvokeArg::In(ComValue::I32(incidence.h.map_or(0, NodeId::get))),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("AddSolid")?)?;
+        Ok(SolidId(id))
+    }
+
+    /// Deletes `solid` from the active model.
+    #[doc(alias = "DeleteSolid")]
+    pub fn delete_solid(&self, solid: impl Into<SolidId>) -> Result<()> {
+        self.invoke_i32_void("DeleteSolid", solid.into().get())
+    }
+
+    /// Returns the highest solid ID in the model, or `None` if no solids exist.
+    #[doc(alias = "GetLastSolidNo")]
+    pub fn last_solid_no(&self) -> Result<Option<SolidId>> {
+        self.last_entity_no("GetLastSolidNo")
+            .map(|id| id.map(SolidId))
+    }
+
+    /// Returns the number of currently selected solids in the `STAAD.Pro` UI.
+    #[doc(alias = "GetNoOfSelectedSolids")]
+    pub fn selected_solid_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetNoOfSelectedSolids")
+    }
+
+    /// Returns the currently selected solid identifiers, optionally sorted ascending.
+    #[doc(alias = "GetSelectedSolids")]
+    pub fn selected_solids(&self, sorted: bool) -> Result<Vec<SolidId>> {
+        self.query_selected_sorted_ids("GetNoOfSelectedSolids", "GetSelectedSolids", sorted)
+            .map(|ids| ids.into_iter().map(SolidId).collect())
+    }
+
+    /// Selects a single solid in the active model.
+    #[doc(alias = "SelectSolid")]
+    pub fn select_solid(&self, solid: impl Into<SolidId>) -> Result<bool> {
+        self.invoke_i32_bool("SelectSolid", solid.into().get())
+    }
+
+    /// Selects multiple solids in the active model via `[in] SAFEARRAY`.
+    #[doc(alias = "SelectMultipleSolids")]
+    pub fn select_multiple_solids(&self, solids: &[SolidId]) -> Result<bool> {
+        let raw_ids: Vec<i32> = solids.iter().map(|s| s.get()).collect();
+        self.invoke_i32_array_bool("SelectMultipleSolids", raw_ids)
+    }
+
+    /// Clears the current solid selection in the `STAAD.Pro` UI.
+    #[doc(alias = "ClearSolidSelection")]
+    pub fn clear_solid_selection(&self) -> Result<()> {
+        self.clear_selection("ClearSolidSelection")
+    }
+
+    /// Adds multiple nodes at the specified `points` and returns their assigned [`NodeId`]s.
+    #[doc(alias = "AddMultipleNodes")]
+    pub fn add_multiple_nodes(&self, points: &[Point3]) -> Result<Vec<NodeId>> {
+        points.iter().copied().map(|p| self.add_node(p)).collect()
+    }
+
+    /// Creates multiple nodes with explicit `(NodeId, Point3)` pairs.
+    #[doc(alias = "CreateMultipleNodes")]
+    pub fn create_multiple_nodes(&self, nodes: &[(NodeId, Point3)]) -> Result<()> {
+        for &(id, point) in nodes {
+            self.create_node(id, point)?;
+        }
+        Ok(())
+    }
+
+    /// Adds multiple beams for the given `incidences` and returns their assigned [`BeamId`]s.
+    #[doc(alias = "AddMultipleBeams")]
+    pub fn add_multiple_beams(&self, incidences: &[BeamIncidence]) -> Result<Vec<BeamId>> {
+        incidences
+            .iter()
+            .copied()
+            .map(|inc| self.add_beam(inc.start, inc.end))
+            .collect()
+    }
+
+    /// Creates multiple beams with explicit `(BeamId, BeamIncidence)` pairs.
+    #[doc(alias = "CreateMultipleBeams")]
+    pub fn create_multiple_beams(&self, beams: &[(BeamId, BeamIncidence)]) -> Result<()> {
+        for &(id, inc) in beams {
+            self.create_beam(id, inc.start, inc.end)?;
+        }
+        Ok(())
+    }
+
+    /// Adds multiple plates for the given `incidences` and returns their assigned [`PlateId`]s.
+    #[doc(alias = "AddMultiplePlates")]
+    pub fn add_multiple_plates(&self, incidences: &[PlateIncidence]) -> Result<Vec<PlateId>> {
+        incidences
+            .iter()
+            .copied()
+            .map(|inc| self.add_plate(inc))
+            .collect()
+    }
+
+    /// Creates multiple plates with explicit `(PlateId, PlateIncidence)` pairs.
+    #[doc(alias = "CreateMultiplePlates")]
+    pub fn create_multiple_plates(&self, plates: &[(PlateId, PlateIncidence)]) -> Result<()> {
+        for &(id, inc) in plates {
+            self.create_plate(id, inc)?;
+        }
+        Ok(())
+    }
+
+    /// Adds multiple solid elements for the given `incidences` and returns their assigned [`SolidId`]s.
+    #[doc(alias = "AddMultipleSolids")]
+    pub fn add_multiple_solids(&self, incidences: &[SolidIncidence]) -> Result<Vec<SolidId>> {
+        incidences
+            .iter()
+            .copied()
+            .map(|inc| self.add_solid(inc))
+            .collect()
+    }
+
+    /// Updates the global `(x, y, z)` coordinates of existing `node`.
+    #[doc(alias = "SetNodeCoordinate")]
+    pub fn set_node_coordinate(&self, node: impl Into<NodeId>, point: Point3) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetNodeCoordinate",
+            &[
+                InvokeArg::In(ComValue::I32(node.into().get())),
+                InvokeArg::In(ComValue::F64(point.x)),
+                InvokeArg::In(ComValue::F64(point.y)),
+                InvokeArg::In(ComValue::F64(point.z)),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Clears the current node selection in the `STAAD.Pro` UI.
+    #[doc(alias = "ClearNodeSelection")]
+    pub fn clear_node_selection(&self) -> Result<()> {
+        self.clear_selection("ClearNodeSelection")
+    }
+
+    /// Clears the current beam/member selection in the `STAAD.Pro` UI.
+    #[doc(alias = "ClearMemberSelection")]
+    pub fn clear_beam_selection(&self) -> Result<()> {
+        self.clear_selection("ClearMemberSelection")
+    }
+
+    /// Assigns an external unique string identifier to `node`.
+    #[doc(alias = "SetNodeUniqueID")]
+    pub fn set_node_unique_id(&self, node: impl Into<NodeId>, unique_id: &str) -> Result<()> {
+        self.set_unique_id("SetNodeUniqueID", node.into().get(), unique_id)
+    }
+
+    /// Returns the external unique string identifier of `node`.
+    #[doc(alias = "GetNodeUniqueID")]
+    pub fn node_unique_id(&self, node: impl Into<NodeId>) -> Result<String> {
+        self.get_unique_id("GetNodeUniqueID", node.into().get())
+    }
+
+    /// Assigns an external unique string identifier to `beam`.
+    #[doc(alias = "SetMemberUniqueID")]
+    pub fn set_beam_unique_id(&self, beam: impl Into<BeamId>, unique_id: &str) -> Result<()> {
+        self.set_unique_id("SetMemberUniqueID", beam.into().get(), unique_id)
+    }
+
+    /// Returns the external unique string identifier of `beam`.
+    #[doc(alias = "GetMemberUniqueID")]
+    pub fn beam_unique_id(&self, beam: impl Into<BeamId>) -> Result<String> {
+        self.get_unique_id("GetMemberUniqueID", beam.into().get())
+    }
+
+    /// Assigns an external unique string identifier to `plate`.
+    #[doc(alias = "SetPlateUniqueID")]
+    pub fn set_plate_unique_id(&self, plate: impl Into<PlateId>, unique_id: &str) -> Result<()> {
+        self.set_unique_id("SetPlateUniqueID", plate.into().get(), unique_id)
+    }
+
+    /// Returns the external unique string identifier of `plate`.
+    #[doc(alias = "GetPlateUniqueID")]
+    pub fn plate_unique_id(&self, plate: impl Into<PlateId>) -> Result<String> {
+        self.get_unique_id("GetPlateUniqueID", plate.into().get())
+    }
+
+    /// Assigns an external unique string identifier to `solid`.
+    #[doc(alias = "SetSolidUniqueID")]
+    pub fn set_solid_unique_id(&self, solid: impl Into<SolidId>, unique_id: &str) -> Result<()> {
+        self.set_unique_id("SetSolidUniqueID", solid.into().get(), unique_id)
+    }
+
+    /// Returns the external unique string identifier of `solid`.
+    #[doc(alias = "GetSolidUniqueID")]
+    pub fn solid_unique_id(&self, solid: impl Into<SolidId>) -> Result<String> {
+        self.get_unique_id("GetSolidUniqueID", solid.into().get())
+    }
+
+    fn invoke_i32_void(&self, method: &'static str, id: i32) -> Result<()> {
+        let res = self
+            .inner
+            .invoke(method, &[InvokeArg::In(ComValue::I32(id))])?;
+        check_optional_status(&res.return_value)
+    }
+
+    fn invoke_i32_bool(&self, method: &'static str, id: i32) -> Result<bool> {
+        let res = self
+            .inner
+            .invoke(method, &[InvokeArg::In(ComValue::I32(id))])?;
+        res.return_value.as_bool(method)
+    }
+
+    fn invoke_i32_array_bool(&self, method: &'static str, ids: Vec<i32>) -> Result<bool> {
+        let res = self
+            .inner
+            .invoke(method, &[InvokeArg::In(ComValue::I32Array(ids))])?;
+        res.return_value.as_bool(method)
+    }
+
+    fn clear_selection(&self, method: &'static str) -> Result<()> {
+        let res = self.inner.invoke(method, &[])?;
+        check_optional_status(&res.return_value)
+    }
+
+    fn last_entity_no(&self, method: &'static str) -> Result<Option<i32>> {
+        let res = self.inner.invoke(method, &[])?;
+        let id = Error::check_status(res.return_value.as_i32(method)?)?;
+        Ok((id > 0).then_some(id))
+    }
+
+    fn query_selected_sorted_ids(
+        &self,
+        count_method: &'static str,
+        list_method: &'static str,
+        sorted: bool,
+    ) -> Result<Vec<i32>> {
+        let count = query_count(&*self.inner, count_method)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let res = self.inner.invoke(
+            list_method,
+            &[
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+                InvokeArg::In(ComValue::Bool(sorted)),
+            ],
+        )?;
+        check_optional_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values(list_method, 1)?;
+        outs.remove(0).into_i32_array(list_method)
+    }
+
+    fn set_unique_id(&self, method: &'static str, id: i32, unique_id: &str) -> Result<()> {
+        let res = self.inner.invoke(
+            method,
+            &[
+                InvokeArg::In(ComValue::I32(id)),
+                InvokeArg::In(ComValue::String(unique_id.to_string())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    fn get_unique_id(&self, method: &'static str, id: i32) -> Result<String> {
+        let res = self
+            .inner
+            .invoke(method, &[InvokeArg::In(ComValue::I32(id))])?;
+        res.return_value.into_string(method)
+    }
+}
+
+fn optional_node(value: &ComValue, operation: &'static str) -> Result<Option<NodeId>> {
+    let raw = value.as_i32(operation)?;
+    Ok((raw > 0).then_some(NodeId(raw)))
 }
 
 #[cfg(test)]
@@ -759,6 +1225,213 @@ mod tests {
             vec!["_COLUMNS".to_string(), "_RAFTERS".to_string()]
         );
         assert_eq!(g.group_entities("_COLUMNS")?, vec![1, 3, 5]);
+        Ok(())
+    }
+
+    #[test]
+    fn handles_plates_and_areas() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetLastPlateNo",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "CreatePlate",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "AddPlate",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(12),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetNoOfSelectedPlates",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.set_handler("GetAreaOfPlates", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::In(ComValue::I32Array(ids)),
+                    InvokeArg::OutArray {
+                        kind: ArrayOutKind::F64,
+                        len: 2
+                    }
+                ] if *ids == [10, 12]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![ComValue::F64Array(vec![16.0, 8.5])],
+            })
+        })?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(g.last_plate_no()?, None);
+        g.create_plate(10, PlateIncidence::quad(1, 2, 3, 4))?;
+        assert_eq!(g.add_plate(PlateIncidence::triangle(1, 2, 3))?, PlateId(12));
+        assert_eq!(g.selected_plates(true)?, Vec::<PlateId>::new());
+        assert_eq!(g.area_of_plates(&[])?, Vec::<f64>::new());
+        assert_eq!(
+            g.area_of_plates(&[PlateId(10), PlateId(12)])?,
+            vec![16.0, 8.5]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn handles_solids() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetSolidCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetSolidList",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::I32Array(vec![301])],
+            }),
+        )?;
+        geom.push_response(
+            "GetSolidIncidence",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![
+                    ComValue::I32(1),
+                    ComValue::I32(2),
+                    ComValue::I32(3),
+                    ComValue::I32(4),
+                    ComValue::I32(5),
+                    ComValue::I32(6),
+                    ComValue::I32(0),
+                    ComValue::I32(0),
+                ],
+            }),
+        )?;
+        geom.push_response(
+            "AddSolid",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(302),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(g.solid_ids()?, vec![SolidId(301)]);
+        assert_eq!(
+            g.solid_nodes(301)?,
+            SolidIncidence::prism([
+                NodeId(1),
+                NodeId(2),
+                NodeId(3),
+                NodeId(4),
+                NodeId(5),
+                NodeId(6),
+            ])
+        );
+        let brick = SolidIncidence::hexahedron([
+            NodeId(1),
+            NodeId(2),
+            NodeId(3),
+            NodeId(4),
+            NodeId(5),
+            NodeId(6),
+            NodeId(7),
+            NodeId(8),
+        ]);
+        assert_eq!(g.add_solid(brick)?, SolidId(302));
+        Ok(())
+    }
+
+    #[test]
+    fn handles_batch_creation_coords_and_unique_ids() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "AddNode",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(101),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "AddNode",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(102),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "CreateBeam",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "SetNodeCoordinate",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "ClearPlateSelection",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "SetPlateUniqueID",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetPlateUniqueID",
+            Ok(InvokeResult {
+                return_value: ComValue::String("plate-uid".to_string()),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(
+            g.add_multiple_nodes(&[Point3::new(0.0, 0.0, 0.0), Point3::new(5.0, 0.0, 0.0)])?,
+            vec![NodeId(101), NodeId(102)]
+        );
+        g.create_multiple_beams(&[(
+            BeamId(201),
+            BeamIncidence {
+                start: NodeId(101),
+                end: NodeId(102),
+            },
+        )])?;
+        g.set_node_coordinate(101, Point3::new(2.0, 4.0, 6.0))?;
+        g.clear_plate_selection()?;
+        g.set_plate_unique_id(10, "plate-uid")?;
+        assert_eq!(g.plate_unique_id(10)?, "plate-uid");
         Ok(())
     }
 }
