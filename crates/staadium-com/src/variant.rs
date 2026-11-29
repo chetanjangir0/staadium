@@ -143,6 +143,50 @@ pub(crate) enum PreparedArg {
 }
 
 impl PreparedArg {
+    fn out_i32(initial: i32) -> Self {
+        let mut storage = Box::new(initial);
+        let variant = byref_variant(
+            VARENUM(VT_I4.0 | VT_BYREF.0),
+            VARIANT_0_0_0 {
+                plVal: &raw mut *storage,
+            },
+        );
+        Self::OutI32 { storage, variant }
+    }
+
+    fn out_f64(initial: f64) -> Self {
+        let mut storage = Box::new(initial);
+        let variant = byref_variant(
+            VARENUM(VT_R8.0 | VT_BYREF.0),
+            VARIANT_0_0_0 {
+                pdblVal: &raw mut *storage,
+            },
+        );
+        Self::OutF64 { storage, variant }
+    }
+
+    fn out_bool(initial: bool) -> Self {
+        let mut storage = Box::new(if initial { VARIANT_TRUE } else { VARIANT_FALSE });
+        let variant = byref_variant(
+            VARENUM(VT_BOOL.0 | VT_BYREF.0),
+            VARIANT_0_0_0 {
+                pboolVal: &raw mut *storage,
+            },
+        );
+        Self::OutBool { storage, variant }
+    }
+
+    fn out_string(initial: BSTR) -> Self {
+        let mut storage = Box::new(initial);
+        let variant = byref_variant(
+            VARENUM(VT_BSTR.0 | VT_BYREF.0),
+            VARIANT_0_0_0 {
+                pbstrVal: &raw mut *storage,
+            },
+        );
+        Self::OutString { storage, variant }
+    }
+
     pub(crate) fn from_invoke_arg(arg: &InvokeArg) -> Result<Self> {
         match arg {
             InvokeArg::In(val) => Ok(Self::In(com_value_to_owned_variant(val)?)),
@@ -161,46 +205,23 @@ impl PreparedArg {
                     variant,
                 })
             }
-            InvokeArg::OutScalar(ScalarOutKind::I32) => {
-                let mut storage = Box::new(0_i32);
-                let variant = byref_variant(
-                    VARENUM(VT_I4.0 | VT_BYREF.0),
-                    VARIANT_0_0_0 {
-                        plVal: &raw mut *storage,
-                    },
-                );
-                Ok(Self::OutI32 { storage, variant })
-            }
-            InvokeArg::OutScalar(ScalarOutKind::F64) => {
-                let mut storage = Box::new(0.0_f64);
-                let variant = byref_variant(
-                    VARENUM(VT_R8.0 | VT_BYREF.0),
-                    VARIANT_0_0_0 {
-                        pdblVal: &raw mut *storage,
-                    },
-                );
-                Ok(Self::OutF64 { storage, variant })
-            }
-            InvokeArg::OutScalar(ScalarOutKind::Bool) => {
-                let mut storage = Box::new(VARIANT_FALSE);
-                let variant = byref_variant(
-                    VARENUM(VT_BOOL.0 | VT_BYREF.0),
-                    VARIANT_0_0_0 {
-                        pboolVal: &raw mut *storage,
-                    },
-                );
-                Ok(Self::OutBool { storage, variant })
-            }
-            InvokeArg::OutScalar(ScalarOutKind::String) => {
-                let mut storage = Box::new(BSTR::new());
-                let variant = byref_variant(
-                    VARENUM(VT_BSTR.0 | VT_BYREF.0),
-                    VARIANT_0_0_0 {
-                        pbstrVal: &raw mut *storage,
-                    },
-                );
-                Ok(Self::OutString { storage, variant })
-            }
+            InvokeArg::OutScalar(ScalarOutKind::I32) => Ok(Self::out_i32(0)),
+            InvokeArg::OutScalar(ScalarOutKind::F64) => Ok(Self::out_f64(0.0)),
+            InvokeArg::OutScalar(ScalarOutKind::Bool) => Ok(Self::out_bool(false)),
+            InvokeArg::OutScalar(ScalarOutKind::String) => Ok(Self::out_string(BSTR::new())),
+            InvokeArg::InOutScalar(val) => match val {
+                ComValue::I32(v) => Ok(Self::out_i32(*v)),
+                ComValue::F64(v) => Ok(Self::out_f64(*v)),
+                ComValue::Bool(b) => Ok(Self::out_bool(*b)),
+                ComValue::String(s) => Ok(Self::out_string(BSTR::from(s.as_str()))),
+                other => Err(Error::InvalidArgument {
+                    parameter: "args",
+                    reason: format!(
+                        "unsupported InOutScalar `ComValue` type `{}`",
+                        other.kind_name()
+                    ),
+                }),
+            },
             InvokeArg::OutVariant => {
                 let mut storage = Box::new(OwnedVariant::empty());
                 let variant = byref_variant(
@@ -794,6 +815,15 @@ mod tests {
         }
         let decoded_var = out_var.into_out_value(&apt, "test_out_variant")?;
         assert!(matches!(decoded_var, Some(ComValue::F64Array(v)) if v == [0.0, 3.5, 7.0]));
+
+        let mut inout_i32 =
+            PreparedArg::from_invoke_arg(&InvokeArg::InOutScalar(ComValue::I32(100)))?;
+        if let PreparedArg::OutI32 { storage, .. } = &mut inout_i32 {
+            assert_eq!(**storage, 100);
+            **storage = 105;
+        }
+        let updated_i32 = inout_i32.into_out_value(&apt, "test_inout_i32")?;
+        assert!(matches!(updated_i32, Some(ComValue::I32(105))));
         Ok(())
     }
 

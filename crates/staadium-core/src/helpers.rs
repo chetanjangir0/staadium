@@ -93,3 +93,32 @@ pub(crate) fn vec_into_fixed<T, const N: usize>(
         actual: format!("length {}", v.len()),
     })
 }
+
+/// Converts a `usize` count or index into `i32`, returning [`Error::InvalidArgument`] on overflow.
+pub(crate) fn checked_i32_len(len: usize, parameter: &'static str) -> Result<i32> {
+    i32::try_from(len).map_err(|_| Error::InvalidArgument {
+        parameter,
+        reason: format!("count {len} exceeds i32 range"),
+    })
+}
+
+/// Extracts a non-negative `usize` from a COM integer value.
+pub(crate) fn out_usize(value: &ComValue, operation: &'static str) -> Result<usize> {
+    let raw = value.as_i32(operation)?;
+    let non_negative = Error::check_status(raw)?;
+    usize::try_from(non_negative).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected: "non-negative count",
+        actual: non_negative.to_string(),
+    })
+}
+
+/// Invokes a parameterized `OpenSTAAD` count getter and validates it is non-negative.
+pub(crate) fn query_count_with_args(
+    obj: &dyn ComObject,
+    method: &'static str,
+    args: &[InvokeArg],
+) -> Result<usize> {
+    let res = obj.invoke(method, args)?;
+    out_usize(&res.return_value, method)
+}
