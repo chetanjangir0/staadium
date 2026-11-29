@@ -131,3 +131,18 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
 2. **`AssignSupportToNode` with multi-node arrays vs `AssignSupportToEntityList`:**
    In `STAAD.Pro 25.00.00.539`, `AssignSupportToNode([1, 2], support_id)` (both `VT_ARRAY | VT_I4` and `VT_BYREF | VT_ARRAY | VT_I4`) only assigned the support to Node `1`, whereas `AssignSupportToEntityList(support_id, [1, 2])` assigned both Node `1` and Node `2`.
 
+---
+
+# Additional `openstaadpy` Quirks Observed While Porting (`26.0.1.14`)
+
+1. **Empty-selection `SAFEARRAY` allocations (`osgeometry.py`):**
+   `GetSelectedPlates` and `GetSelectedSolids` allocate `make_safe_array_long(size)` without guarding `size == 0` upfront (unlike `GetSelectedNodes` / `GetGeneratedQuadPanelIncidences`). Staadium short-circuits `count == 0` -> `Ok(Vec::new())`.
+2. **Inconsistent `GetLastPlateNo` vs `GetLastNodeNo` / `GetLastSolidNo`:**
+   `GetLastPlateNo` raises an error on `<= 0` whereas `GetLastSolidNo` / `GetLastPhysicalMemberNo` only error on `< 0`. Staadium returns `Result<Option<PlateId>>` consistently across all `last_*_no()` methods (`None` when `<= 0`).
+3. **Silent `None` return & caller mutation in batch creators (`osgeometry.py`):**
+   `AddMultipleNodes`, `AddMultipleBeams`, `AddMultiplePlates`, `AddMultipleSolids`, `CreateMultipleNodes`, `CreateMultipleBeams`, and `CreateMultiplePlates` silently `return` `None` on malformed nested lists, and the plate/solid helpers mutate caller inner lists (`append(0)`/`extend([0, 0])`). Staadium enforces typed slices at compile time.
+4. **Docstring / example errors in `osgeometry.py`:**
+   - `DoTranslationalRepeat` documents `axis_dir` as `0 = GX, 1 = GY, 2 = GZ`, while its example passes `3` (invalid).
+   - `CreatePhysicalMember` documents an unused `physicalMemberName` argument absent from its signature/COM call.
+   - `GetParametricSurfaceInfoEx` example calls `GetParametricSurfaceInfo(1)`, `GetParametricSurfaceSubType` docstring documents `surfaceNo: int` instead of `surfaceName: str`, and `GetPID` / `UpdateGroup` / `IntersectBeams` / `GetIntersectBeamsCount` examples omit required parameters.
+

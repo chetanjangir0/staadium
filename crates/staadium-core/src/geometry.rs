@@ -8,10 +8,13 @@ use crate::helpers::{
 };
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
-    BeamId, BeamIncidence, BrokenBeams, Cis2MemberIncidence, Cis2NodeIncidence, Cis2PlateIncidence,
-    Cis2SolidIncidence, EntityKind, GroupType, GroupUpdateAction, HiddenEntityFilter,
-    IntersectMethod, NodeId, PhysicalMemberId, PlateId, PlateIncidence, Point3, PropertyId,
-    SolidId, SolidIncidence, TranslationalRepeatOptions,
+    BeamId, BeamIncidence, BrokenBeams, CircularSurfaceRegion, Cis2MemberIncidence,
+    Cis2NodeIncidence, Cis2PlateIncidence, Cis2SolidIncidence, EntityKind, GroupType,
+    GroupUpdateAction, HiddenEntityFilter, IntersectMethod, MeshingMethod, NodeId,
+    ParametricSurfaceId, ParametricSurfaceInfo, ParametricSurfaceInfoEx, ParametricSurfaceMeshData,
+    ParametricSurfaceMeshInfo, ParametricSurfaceSpec, ParametricSurfaceType, PhysicalMemberId,
+    PlateId, PlateIncidence, Point3, PropertyId, SolidId, SolidIncidence, SurfaceDensityLine,
+    TranslationalRepeatOptions,
 };
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
@@ -1800,6 +1803,364 @@ impl Geometry {
         let (_, mut outs) = res.into_out_values(method, 1)?;
         Ok(Some(outs.remove(0)))
     }
+
+    /// Defines a new parametric surface from `spec` and returns its [`ParametricSurfaceId`].
+    #[doc(alias = "DefineParametricSurface")]
+    pub fn define_parametric_surface(
+        &self,
+        spec: &ParametricSurfaceSpec,
+    ) -> Result<ParametricSurfaceId> {
+        if spec.vertices.is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "vertices",
+                reason: "DefineParametricSurface requires at least one vertex node".to_string(),
+            });
+        }
+        let vertex_count = checked_i32_len(spec.vertices.len(), "vertices")?;
+        let raw_vertices: Vec<i32> = spec.vertices.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "DefineParametricSurface",
+            &[
+                InvokeArg::In(ComValue::String(spec.name.clone())),
+                InvokeArg::In(ComValue::I32(spec.surface_type.as_code())),
+                InvokeArg::In(ComValue::I32(spec.origin_node.get())),
+                InvokeArg::In(ComValue::I32(spec.x_vertex_node.get())),
+                InvokeArg::In(ComValue::I32(spec.y_vertex_node.get())),
+                InvokeArg::In(ComValue::I32(vertex_count)),
+                InvokeArg::In(ComValue::I32Array(raw_vertices)),
+                InvokeArg::In(ComValue::I32(i32::from(spec.auto_generate))),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("DefineParametricSurface")?)?;
+        Ok(ParametricSurfaceId(id))
+    }
+
+    /// Adds the definition of parametric `surface` to the active STAAD model.
+    #[doc(alias = "AddParametricSurfaceToModel")]
+    pub fn add_parametric_surface_to_model(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<bool> {
+        self.invoke_i32_bool("AddParametricSurfaceToModel", surface.into().get())
+    }
+
+    /// Commits (merges) the mesh of parametric `surface` into the active model.
+    #[doc(alias = "CommitParametricSurfaceMesh")]
+    pub fn commit_parametric_surface_mesh(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<bool> {
+        self.invoke_i32_bool("CommitParametricSurfaceMesh", surface.into().get())
+    }
+
+    /// Removes the mesh of parametric `surface` from the active model.
+    #[doc(alias = "RemoveParametricSurfaceMesh")]
+    pub fn remove_parametric_surface_mesh(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<bool> {
+        self.invoke_i32_bool("RemoveParametricSurfaceMesh", surface.into().get())
+    }
+
+    /// Attaches a mesh density point (`point_data` COM payload) to parametric `surface`.
+    #[doc(alias = "AddDensityPointToSurface")]
+    pub fn add_density_point_to_surface(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+        point_data: ComValue,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "AddDensityPointToSurface",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::In(point_data),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Adds a density line to parametric `surface`, returning its 0-based index.
+    #[doc(alias = "AddDensityLineToSurface")]
+    pub fn add_density_line_to_surface(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+        line: SurfaceDensityLine,
+    ) -> Result<usize> {
+        let res = self.inner.invoke(
+            "AddDensityLineToSurface",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::In(ComValue::F64(line.start.x)),
+                InvokeArg::In(ComValue::F64(line.start.y)),
+                InvokeArg::In(ComValue::F64(line.start.z)),
+                InvokeArg::In(ComValue::I32(line.start_density)),
+                InvokeArg::In(ComValue::F64(line.end.x)),
+                InvokeArg::In(ComValue::F64(line.end.y)),
+                InvokeArg::In(ComValue::F64(line.end.z)),
+                InvokeArg::In(ComValue::I32(line.end_density)),
+                InvokeArg::In(ComValue::I32(line.divisions)),
+            ],
+        )?;
+        let index = Error::check_status(res.return_value.as_i32("AddDensityLineToSurface")?)?;
+        usize::try_from(index).map_err(|_| Error::TypeMismatch {
+            operation: "AddDensityLineToSurface",
+            expected: "non-negative density line index",
+            actual: index.to_string(),
+        })
+    }
+
+    /// Adds a circular region or opening to parametric `surface`.
+    #[doc(alias = "AddCircularRegionToSurface")]
+    pub fn add_circular_region_to_surface(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+        region: CircularSurfaceRegion,
+    ) -> Result<bool> {
+        let res = self.inner.invoke(
+            "AddCircularRegionToSurface",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::In(ComValue::F64(region.center.x)),
+                InvokeArg::In(ComValue::F64(region.center.y)),
+                InvokeArg::In(ComValue::F64(region.center.z)),
+                InvokeArg::In(ComValue::F64(region.radius)),
+                InvokeArg::In(ComValue::I32(region.divisions)),
+                InvokeArg::In(ComValue::I32(region.density)),
+                InvokeArg::In(ComValue::I32(i32::from(region.is_opening))),
+            ],
+        )?;
+        if let ComValue::I32(code) = res.return_value {
+            Error::check_status(code)?;
+        }
+        res.return_value.as_bool("AddCircularRegionToSurface")
+    }
+
+    /// Adds a polygonal region (`region_data` COM payload) to parametric `surface`.
+    #[doc(alias = "AddPolygonalRegionToSurface")]
+    pub fn add_polygonal_region_to_surface(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+        region_data: ComValue,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "AddPolygonalRegionToSurface",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::In(region_data),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the total number of parametric surfaces in the active model.
+    #[doc(alias = "GetParametricSurfaceCount")]
+    pub fn parametric_surface_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetParametricSurfaceCount")
+    }
+
+    /// Returns basic metadata for parametric `surface`.
+    #[doc(alias = "GetParametricSurfaceInfo")]
+    pub fn parametric_surface_info(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<ParametricSurfaceInfo> {
+        let res = self.inner.invoke(
+            "GetParametricSurfaceInfo",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetParametricSurfaceInfo", 6)?;
+        Ok(ParametricSurfaceInfo {
+            name: outs.remove(0).into_string("GetParametricSurfaceInfo")?,
+            surface_type: outs.remove(0).into_string("GetParametricSurfaceInfo")?,
+            boundary_points: out_usize(&outs[0], "GetParametricSurfaceInfo")?,
+            density_points: out_usize(&outs[1], "GetParametricSurfaceInfo")?,
+            openings: out_usize(&outs[2], "GetParametricSurfaceInfo")?,
+            regions: out_usize(&outs[3], "GetParametricSurfaceInfo")?,
+        })
+    }
+
+    /// Returns full 17-field metadata for parametric `surface`.
+    #[doc(alias = "GetParametricSurfaceInfoEx")]
+    pub fn parametric_surface_info_ex(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<ParametricSurfaceInfoEx> {
+        let res = self.inner.invoke(
+            "GetParametricSurfaceInfoEx",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::String),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::F64),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetParametricSurfaceInfoEx", 17)?;
+        let name = outs.remove(0).into_string("GetParametricSurfaceInfoEx")?;
+        let surface_type =
+            ParametricSurfaceType::from_code(outs.remove(0).as_i32("GetParametricSurfaceInfoEx")?);
+        let sub_type = outs.remove(0).into_string("GetParametricSurfaceInfoEx")?;
+        Ok(ParametricSurfaceInfoEx {
+            name,
+            surface_type,
+            sub_type,
+            vertex_count: out_usize(&outs[0], "GetParametricSurfaceInfoEx")?,
+            mesh_size: outs[1].as_f64("GetParametricSurfaceInfoEx")?,
+            divisions: out_usize(&outs[2], "GetParametricSurfaceInfoEx")?,
+            meshing_method: MeshingMethod::from_code(outs[3].as_i32("GetParametricSurfaceInfoEx")?),
+            is_quad: outs[4].as_bool("GetParametricSurfaceInfoEx")?,
+            origin_node: NodeId(outs[5].as_i32("GetParametricSurfaceInfoEx")?),
+            x_node: NodeId(outs[6].as_i32("GetParametricSurfaceInfoEx")?),
+            y_node: NodeId(outs[7].as_i32("GetParametricSurfaceInfoEx")?),
+            circular_openings: out_usize(&outs[8], "GetParametricSurfaceInfoEx")?,
+            polygonal_openings: out_usize(&outs[9], "GetParametricSurfaceInfoEx")?,
+            circular_regions: out_usize(&outs[10], "GetParametricSurfaceInfoEx")?,
+            polygonal_regions: out_usize(&outs[11], "GetParametricSurfaceInfoEx")?,
+            density_points: out_usize(&outs[12], "GetParametricSurfaceInfoEx")?,
+            density_lines: out_usize(&outs[13], "GetParametricSurfaceInfoEx")?,
+        })
+    }
+
+    /// Returns the node and plate element counts of the mesh generated for `surface`.
+    #[doc(alias = "GetParametricSurfaceMeshInfo")]
+    pub fn parametric_surface_mesh_info(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<ParametricSurfaceMeshInfo> {
+        let res = self.inner.invoke(
+            "GetParametricSurfaceMeshInfo",
+            &[
+                InvokeArg::In(ComValue::I32(surface.into().get())),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+                InvokeArg::OutScalar(ScalarOutKind::I32),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, outs) = res.into_out_values("GetParametricSurfaceMeshInfo", 2)?;
+        Ok(ParametricSurfaceMeshInfo {
+            node_count: out_usize(&outs[0], "GetParametricSurfaceMeshInfo")?,
+            element_count: out_usize(&outs[1], "GetParametricSurfaceMeshInfo")?,
+        })
+    }
+
+    /// Returns the generated node and plate element IDs for parametric `surface`.
+    #[doc(alias = "GetParametricSurfaceMeshData")]
+    pub fn parametric_surface_mesh_data(
+        &self,
+        surface: impl Into<ParametricSurfaceId>,
+    ) -> Result<ParametricSurfaceMeshData> {
+        let surface_id = surface.into();
+        let info = self.parametric_surface_mesh_info(surface_id)?;
+        if info.node_count == 0 && info.element_count == 0 {
+            return Ok(ParametricSurfaceMeshData::default());
+        }
+        let res = self.inner.invoke(
+            "GetParametricSurfaceMeshData",
+            &[
+                InvokeArg::In(ComValue::I32(surface_id.get())),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: info.node_count,
+                },
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: info.element_count,
+                },
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetParametricSurfaceMeshData", 2)?;
+        let nodes = outs
+            .remove(0)
+            .into_i32_array("GetParametricSurfaceMeshData")?
+            .into_iter()
+            .map(NodeId)
+            .collect();
+        let elements = outs
+            .remove(0)
+            .into_i32_array("GetParametricSurfaceMeshData")?
+            .into_iter()
+            .map(PlateId)
+            .collect();
+        Ok(ParametricSurfaceMeshData { nodes, elements })
+    }
+
+    /// Assigns an external unique string identifier to parametric `surface_name`.
+    #[doc(alias = "SetParametricSurfaceUniqueID")]
+    pub fn set_parametric_surface_unique_id(
+        &self,
+        surface_name: &str,
+        unique_id: &str,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetParametricSurfaceUniqueID",
+            &[
+                InvokeArg::In(ComValue::String(surface_name.to_string())),
+                InvokeArg::In(ComValue::String(unique_id.to_string())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the external unique string identifier of parametric `surface_name`.
+    #[doc(alias = "GetParametricSurfaceUniqueID")]
+    pub fn parametric_surface_unique_id(&self, surface_name: &str) -> Result<String> {
+        let res = self.inner.invoke(
+            "GetParametricSurfaceUniqueID",
+            &[InvokeArg::In(ComValue::String(surface_name.to_string()))],
+        )?;
+        res.return_value.into_string("GetParametricSurfaceUniqueID")
+    }
+
+    /// Sets the subtype string for parametric `surface_name`.
+    #[doc(alias = "SetParametricSurfaceSubType")]
+    pub fn set_parametric_surface_sub_type(
+        &self,
+        surface_name: &str,
+        sub_type: &str,
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "SetParametricSurfaceSubType",
+            &[
+                InvokeArg::In(ComValue::String(surface_name.to_string())),
+                InvokeArg::In(ComValue::String(sub_type.to_string())),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Returns the subtype string of parametric `surface_name`.
+    #[doc(alias = "GetParametricSurfaceSubType")]
+    pub fn parametric_surface_sub_type(&self, surface_name: &str) -> Result<String> {
+        let res = self.inner.invoke(
+            "GetParametricSurfaceSubType",
+            &[InvokeArg::In(ComValue::String(surface_name.to_string()))],
+        )?;
+        res.return_value.into_string("GetParametricSurfaceSubType")
+    }
 }
 
 fn parse_solid_incidence(outs: &[ComValue], operation: &'static str) -> Result<SolidIncidence> {
@@ -1824,6 +2185,15 @@ fn checked_i32_len(len: usize, parameter: &'static str) -> Result<i32> {
     i32::try_from(len).map_err(|_| Error::InvalidArgument {
         parameter,
         reason: format!("count {len} exceeds i32 range"),
+    })
+}
+
+fn out_usize(value: &ComValue, operation: &'static str) -> Result<usize> {
+    let raw = value.as_i32(operation)?;
+    usize::try_from(raw).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected: "non-negative count",
+        actual: raw.to_string(),
     })
 }
 
@@ -2667,6 +3037,131 @@ mod tests {
             vec![NodeId(1), NodeId(2), NodeId(3), NodeId(4)]
         );
         assert!((g.floor_boundary_area_by_index(0)? - 24.5).abs() < f64::EPSILON);
+        Ok(())
+    }
+
+    #[test]
+    fn handles_parametric_surface_creation_and_regions() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "DefineParametricSurface",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "AddDensityLineToSurface",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "AddCircularRegionToSurface",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        let sid = g.define_parametric_surface(&ParametricSurfaceSpec {
+            name: "SLAB1".to_string(),
+            surface_type: ParametricSurfaceType::Slab,
+            origin_node: NodeId(1),
+            x_vertex_node: NodeId(2),
+            y_vertex_node: NodeId(4),
+            vertices: vec![NodeId(1), NodeId(2), NodeId(3), NodeId(4)],
+            auto_generate: true,
+        })?;
+        assert_eq!(sid, ParametricSurfaceId(1));
+        assert_eq!(
+            g.add_density_line_to_surface(
+                sid,
+                SurfaceDensityLine {
+                    start: Point3::new(0.0, 0.0, 0.0),
+                    start_density: 4,
+                    end: Point3::new(4.0, 0.0, 0.0),
+                    end_density: 4,
+                    divisions: 4,
+                },
+            )?,
+            0
+        );
+        assert!(g.add_circular_region_to_surface(
+            sid,
+            CircularSurfaceRegion {
+                center: Point3::new(2.0, 0.0, 2.0),
+                radius: 0.5,
+                divisions: 8,
+                density: 4,
+                is_opening: true,
+            },
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn handles_parametric_surface_queries_and_mesh() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetParametricSurfaceInfoEx",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![
+                    ComValue::String("SLAB1".to_string()),
+                    ComValue::I32(2),
+                    ComValue::String("FLOOR".to_string()),
+                    ComValue::I32(4),
+                    ComValue::F64(0.5),
+                    ComValue::I32(8),
+                    ComValue::I32(1),
+                    ComValue::I32(1),
+                    ComValue::I32(1),
+                    ComValue::I32(2),
+                    ComValue::I32(4),
+                    ComValue::I32(1),
+                    ComValue::I32(0),
+                    ComValue::I32(0),
+                    ComValue::I32(0),
+                    ComValue::I32(0),
+                    ComValue::I32(1),
+                ],
+            }),
+        )?;
+        geom.push_response(
+            "GetParametricSurfaceMeshInfo",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![ComValue::I32(2), ComValue::I32(1)],
+            }),
+        )?;
+        geom.push_response(
+            "GetParametricSurfaceMeshData",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![
+                    ComValue::I32Array(vec![10, 11]),
+                    ComValue::I32Array(vec![50]),
+                ],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        let info = g.parametric_surface_info_ex(1)?;
+        assert_eq!(info.surface_type, ParametricSurfaceType::Slab);
+        assert_eq!(info.meshing_method, MeshingMethod::Advanced);
+        assert!(info.is_quad);
+        assert_eq!(info.circular_openings, 1);
+
+        let mesh = g.parametric_surface_mesh_data(1)?;
+        assert_eq!(mesh.nodes, vec![NodeId(10), NodeId(11)]);
+        assert_eq!(mesh.elements, vec![PlateId(50)]);
         Ok(())
     }
 }

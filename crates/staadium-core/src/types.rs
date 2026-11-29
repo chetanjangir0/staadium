@@ -1824,3 +1824,229 @@ impl fmt::Display for PhysicalMemberId {
         write!(f, "{}", self.0)
     }
 }
+
+/// Strongly typed parametric surface identifier in a STAAD model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct ParametricSurfaceId(pub i32);
+
+impl ParametricSurfaceId {
+    /// Returns the raw integer parametric surface number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for ParametricSurfaceId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<ParametricSurfaceId> for i32 {
+    fn from(value: ParametricSurfaceId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for ParametricSurfaceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Classification for a parametric surface (`0 = None`, `1 = Wall`, `2 = Slab`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ParametricSurfaceType {
+    /// `0` — Unspecified / none.
+    None,
+    /// `1` — Wall parametric surface.
+    Wall,
+    /// `2` — Slab parametric surface.
+    Slab,
+    /// Any unrecognized surface type code.
+    Unknown(i32),
+}
+
+impl ParametricSurfaceType {
+    /// Converts to the `OpenSTAAD` integer parametric surface type code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::Wall => 1,
+            Self::Slab => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+
+    /// Maps a raw `OpenSTAAD` parametric surface type integer to [`ParametricSurfaceType`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::None,
+            1 => Self::Wall,
+            2 => Self::Slab,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Parametric surface meshing method (`0 = Basic`, `1 = Advanced`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum MeshingMethod {
+    /// `0` — Basic meshing.
+    Basic,
+    /// `1` — Advanced meshing.
+    Advanced,
+    /// Any unrecognized meshing method code.
+    Unknown(i32),
+}
+
+impl MeshingMethod {
+    /// Maps a raw `OpenSTAAD` meshing method integer to [`MeshingMethod`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::Basic,
+            1 => Self::Advanced,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Specification passed to `Geometry::define_parametric_surface`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParametricSurfaceSpec {
+    /// Name of the parametric surface.
+    pub name: String,
+    /// Surface category (`None`, `Wall`, or `Slab`).
+    pub surface_type: ParametricSurfaceType,
+    /// Origin node defining the local surface coordinate system.
+    pub origin_node: NodeId,
+    /// Node defining the local X axis direction.
+    pub x_vertex_node: NodeId,
+    /// Node defining the local Y axis direction.
+    pub y_vertex_node: NodeId,
+    /// Ordered coplanar boundary vertex node IDs.
+    pub vertices: Vec<NodeId>,
+    /// Auto-generate boundary points and density objects (`true` / `false`).
+    pub auto_generate: bool,
+}
+
+/// Density line definition passed to `Geometry::add_density_line_to_surface`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SurfaceDensityLine {
+    /// Global start coordinate of the density line.
+    pub start: Point3,
+    /// Target mesh density weight at `start`.
+    pub start_density: i32,
+    /// Global end coordinate of the density line.
+    pub end: Point3,
+    /// Target mesh density weight at `end`.
+    pub end_density: i32,
+    /// Number of divisions along the density line.
+    pub divisions: i32,
+}
+
+/// Circular region or opening definition passed to `Geometry::add_circular_region_to_surface`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CircularSurfaceRegion {
+    /// Global center coordinate of the circular region.
+    pub center: Point3,
+    /// Circle radius in base length units.
+    pub radius: f64,
+    /// Number of boundary divisions around the circle.
+    pub divisions: i32,
+    /// Mesh density control inside/along the region.
+    pub density: i32,
+    /// `true` for a cutout/opening, `false` for a meshed region.
+    pub is_opening: bool,
+}
+
+/// Basic metadata returned by `Geometry::parametric_surface_info`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParametricSurfaceInfo {
+    /// Surface name.
+    pub name: String,
+    /// Surface classification text (e.g., `"Slab"`, `"Wall"`).
+    pub surface_type: String,
+    /// Number of boundary points.
+    pub boundary_points: usize,
+    /// Number of density points.
+    pub density_points: usize,
+    /// Number of openings.
+    pub openings: usize,
+    /// Number of sub-regions.
+    pub regions: usize,
+}
+
+/// Extended metadata returned by `Geometry::parametric_surface_info_ex`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParametricSurfaceInfoEx {
+    /// Surface name.
+    pub name: String,
+    /// Surface type code (`None`, `Wall`, `Slab`).
+    pub surface_type: ParametricSurfaceType,
+    /// Surface subtype string (e.g., `"FLOOR"`).
+    pub sub_type: String,
+    /// Number of vertices after meshing.
+    pub vertex_count: usize,
+    /// Target mesh element size in base length units.
+    pub mesh_size: f64,
+    /// Number of divisions along the boundary.
+    pub divisions: usize,
+    /// Active meshing method (`Basic` or `Advanced`).
+    pub meshing_method: MeshingMethod,
+    /// `true` for quadrilateral elements, `false` for triangular elements.
+    pub is_quad: bool,
+    /// Origin node defining local axes.
+    pub origin_node: NodeId,
+    /// Node defining local X axis.
+    pub x_node: NodeId,
+    /// Node toward positive local Y axis.
+    pub y_node: NodeId,
+    /// Count of circular openings.
+    pub circular_openings: usize,
+    /// Count of polygonal openings.
+    pub polygonal_openings: usize,
+    /// Count of circular regions.
+    pub circular_regions: usize,
+    /// Count of polygonal regions.
+    pub polygonal_regions: usize,
+    /// Count of density points.
+    pub density_points: usize,
+    /// Count of density lines.
+    pub density_lines: usize,
+}
+
+/// Mesh node/element counts returned by `Geometry::parametric_surface_mesh_info`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParametricSurfaceMeshInfo {
+    /// Number of nodes generated in the parametric mesh.
+    pub node_count: usize,
+    /// Number of plate elements generated in the parametric mesh.
+    pub element_count: usize,
+}
+
+/// Generated mesh node and plate IDs returned by `Geometry::parametric_surface_mesh_data`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ParametricSurfaceMeshData {
+    /// Generated node IDs.
+    pub nodes: Vec<NodeId>,
+    /// Generated plate element IDs.
+    pub elements: Vec<PlateId>,
+}
