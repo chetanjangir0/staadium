@@ -758,4 +758,48 @@ mod tests {
         assert!(matches!(val, Some(ComValue::I32Array(v)) if v == [10, 20, 30]));
         Ok(())
     }
+
+    #[test]
+    fn reads_variant_safearray() -> Result<()> {
+        let apt = Rc::new(StaApartment::init()?);
+        let arr = OwnedSafeArray::create_vector(VT_VARIANT, 2, "test_variant_safearray")?;
+        let mut raw_data: *mut c_void = ptr::null_mut();
+        // SAFETY: `arr.ptr` is a valid 2-element `VT_VARIANT` `SAFEARRAY`.
+        unsafe { SafeArrayAccessData(arr.ptr.as_ptr(), &raw mut raw_data) }.map_err(|err| {
+            Error::Com {
+                operation: "SafeArrayAccessData",
+                hresult: err.code().0,
+                message: err.message(),
+            }
+        })?;
+
+        let elem0 = com_value_to_owned_variant(&ComValue::String("FYLD".to_string()))?;
+        let elem1 = com_value_to_owned_variant(&ComValue::F64(250.0))?;
+        // SAFETY: `raw_data` holds 2 initialized `VARIANT` slots while locked; writing cloned
+        // `VARIANT`s into slots moves ownership into `arr`, and `VariantClear` runs on drop.
+        unsafe {
+            let slice = std::slice::from_raw_parts_mut(raw_data.cast::<VARIANT>(), 2);
+            slice[0] = elem0.as_raw().clone();
+            slice[1] = elem1.as_raw().clone();
+            let _ = SafeArrayUnaccessData(arr.ptr.as_ptr());
+        }
+        std::mem::forget(elem0);
+        std::mem::forget(elem1);
+
+        let wrapped = OwnedVariant::from_parts(
+            VARENUM(VT_ARRAY.0 | VT_VARIANT.0),
+            VARIANT_0_0_0 {
+                parray: arr.into_raw(),
+            },
+        );
+        let decoded = variant_to_com_value(wrapped.as_raw(), &apt, "test_variant_safearray")?;
+        assert!(matches!(
+            decoded,
+            ComValue::VariantArray(items)
+                if items.len() == 2
+                    && matches!(&items[0], ComValue::String(s) if s == "FYLD")
+                    && matches!(&items[1], ComValue::F64(f) if (*f - 250.0).abs() < f64::EPSILON)
+        ));
+        Ok(())
+    }
 }
