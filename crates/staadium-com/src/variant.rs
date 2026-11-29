@@ -87,6 +87,12 @@ impl OwnedSafeArray {
                 message: "SafeArrayCreateVector returned null".to_string(),
             })
     }
+
+    fn into_raw(self) -> *mut SAFEARRAY {
+        let ptr = self.ptr.as_ptr();
+        std::mem::forget(self);
+        ptr
+    }
 }
 
 impl Drop for OwnedSafeArray {
@@ -284,14 +290,66 @@ fn com_value_to_owned_variant(val: &ComValue) -> Result<OwnedVariant> {
                 },
             ))
         }
-        ComValue::I32Array(_)
-        | ComValue::F64Array(_)
-        | ComValue::StringArray(_)
-        | ComValue::Object(_) => Err(Error::InvalidArgument {
+        ComValue::I32Array(items) => build_in_safearray_variant(VT_I4, items.len(), |raw_data| {
+            // SAFETY: `raw_data` points to `items.len()` contiguous `i32` slots while locked.
+            let slice =
+                unsafe { std::slice::from_raw_parts_mut(raw_data.cast::<i32>(), items.len()) };
+            slice.copy_from_slice(items);
+        }),
+        ComValue::F64Array(items) => build_in_safearray_variant(VT_R8, items.len(), |raw_data| {
+            // SAFETY: `raw_data` points to `items.len()` contiguous `f64` slots while locked.
+            let slice =
+                unsafe { std::slice::from_raw_parts_mut(raw_data.cast::<f64>(), items.len()) };
+            slice.copy_from_slice(items);
+        }),
+        ComValue::StringArray(items) => {
+            build_in_safearray_variant(VT_BSTR, items.len(), |raw_data| {
+                // SAFETY: `raw_data` points to `items.len()` contiguous `BSTR` (`*const u16`) slots.
+                // `into_raw()` transfers ownership of each `BSTR` to the `SAFEARRAY` (`SysFreeString` on destroy).
+                let slice = unsafe {
+                    std::slice::from_raw_parts_mut(raw_data.cast::<*const u16>(), items.len())
+                };
+                for (slot, text) in slice.iter_mut().zip(items.iter()) {
+                    *slot = BSTR::from(text.as_str()).into_raw();
+                }
+            })
+        }
+        ComValue::Object(_) => Err(Error::InvalidArgument {
             parameter: "args",
             reason: format!("unsupported `[in]` argument type `{}`", val.kind_name()),
         }),
     }
+}
+
+fn build_in_safearray_variant<F>(elem_vt: VARENUM, len: usize, fill: F) -> Result<OwnedVariant>
+where
+    F: FnOnce(*mut c_void),
+{
+    let array = OwnedSafeArray::create_vector(elem_vt, len, "build_in_safearray_variant")?;
+    if len > 0 {
+        let mut raw_data: *mut c_void = ptr::null_mut();
+        // SAFETY: `array.ptr` is a valid non-empty 1D `SAFEARRAY`.
+        unsafe { SafeArrayAccessData(array.ptr.as_ptr(), &raw mut raw_data) }.map_err(|err| {
+            Error::Com {
+                operation: "SafeArrayAccessData",
+                hresult: err.code().0,
+                message: err.message(),
+            }
+        })?;
+        fill(raw_data);
+        // SAFETY: Balances `SafeArrayAccessData` on `array.ptr`.
+        unsafe { SafeArrayUnaccessData(array.ptr.as_ptr()) }.map_err(|err| Error::Com {
+            operation: "SafeArrayUnaccessData",
+            hresult: err.code().0,
+            message: err.message(),
+        })?;
+    }
+    Ok(OwnedVariant::from_parts(
+        VARENUM(VT_ARRAY.0 | elem_vt.0),
+        VARIANT_0_0_0 {
+            parray: array.into_raw(),
+        },
+    ))
 }
 
 /// Converts a COM `VARIANT` result into an OS-independent [`ComValue`].
@@ -516,6 +574,38 @@ mod tests {
         assert_eq!(
             variant_to_com_value(vt_int.as_raw(), &apt, "test")?.as_i32("test")?,
             7
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn roundtrip_in_safearrays() -> Result<()> {
+        let apt = Rc::new(StaApartment::init()?);
+
+        let i32_list = com_value_to_owned_variant(&ComValue::I32Array(vec![3, 6, 9]))?;
+        assert_eq!(
+            variant_to_com_value(i32_list.as_raw(), &apt, "test")?.into_i32_array("test")?,
+            vec![3, 6, 9]
+        );
+
+        let f64_list = com_value_to_owned_variant(&ComValue::F64Array(vec![1.25, -2.5]))?;
+        let out_floats =
+            variant_to_com_value(f64_list.as_raw(), &apt, "test")?.into_f64_array("test")?;
+        assert_eq!(out_floats, vec![1.25, -2.5]);
+
+        let text_list = com_value_to_owned_variant(&ComValue::StringArray(vec![
+            "DL".to_string(),
+            "LL".to_string(),
+        ]))?;
+        assert!(matches!(
+            variant_to_com_value(text_list.as_raw(), &apt, "test")?,
+            ComValue::StringArray(v) if v == ["DL", "LL"]
+        ));
+
+        let empty_list = com_value_to_owned_variant(&ComValue::I32Array(Vec::new()))?;
+        assert_eq!(
+            variant_to_com_value(empty_list.as_raw(), &apt, "test")?.into_i32_array("test")?,
+            Vec::<i32>::new()
         );
         Ok(())
     }
