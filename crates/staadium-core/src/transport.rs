@@ -56,6 +56,15 @@ pub enum InvokeArg {
         /// Number of elements pre-allocated before the COM call.
         len: usize,
     },
+    /// Pre-sized 2D `[out]` `SAFEARRAY` parameter (`VT_ARRAY | VT_BYREF`).
+    OutArray2D {
+        /// Element type of the pre-allocated 2D array.
+        kind: ArrayOutKind,
+        /// Number of rows (dimension 1).
+        rows: usize,
+        /// Number of columns (dimension 2).
+        cols: usize,
+    },
 }
 
 /// OS-independent representation of a COM `VARIANT` value.
@@ -77,6 +86,15 @@ pub enum ComValue {
     I32Array(Vec<i32>),
     /// 1D `SAFEARRAY` of `f64`.
     F64Array(Vec<f64>),
+    /// 2D `SAFEARRAY` of `f64` stored in row-major order (`rows * cols` elements).
+    F64Array2D {
+        /// Row count (dimension 1).
+        rows: usize,
+        /// Column count (dimension 2).
+        cols: usize,
+        /// Row-major flattened elements.
+        data: Vec<f64>,
+    },
     /// 1D `SAFEARRAY` of `String`.
     StringArray(Vec<String>),
     /// 1D `SAFEARRAY` of heterogeneous `VARIANT` values (`VT_ARRAY | VT_VARIANT`).
@@ -96,6 +114,12 @@ impl fmt::Debug for ComValue {
             Self::String(v) => f.debug_tuple("String").field(v).finish(),
             Self::I32Array(v) => f.debug_tuple("I32Array").field(v).finish(),
             Self::F64Array(v) => f.debug_tuple("F64Array").field(v).finish(),
+            Self::F64Array2D { rows, cols, data } => f
+                .debug_struct("F64Array2D")
+                .field("rows", rows)
+                .field("cols", cols)
+                .field("data", data)
+                .finish(),
             Self::StringArray(v) => f.debug_tuple("StringArray").field(v).finish(),
             Self::VariantArray(v) => f.debug_tuple("VariantArray").field(v).finish(),
             Self::Object(_) => f.write_str("Object(<ComObject>)"),
@@ -116,6 +140,7 @@ impl ComValue {
             Self::String(_) => "String",
             Self::I32Array(_) => "I32Array",
             Self::F64Array(_) => "F64Array",
+            Self::F64Array2D { .. } => "F64Array2D",
             Self::StringArray(_) => "StringArray",
             Self::VariantArray(_) => "VariantArray",
             Self::Object(_) => "Object",
@@ -213,6 +238,19 @@ impl ComValue {
             other => Err(Error::TypeMismatch {
                 operation,
                 expected: "F64Array",
+                actual: other.kind_name().to_string(),
+            }),
+        }
+    }
+
+    /// Consumes the value as a 2D `f64` array `(rows, cols, row_major_data)`, returning
+    /// [`Error::TypeMismatch`] otherwise.
+    pub fn into_f64_array_2d(self, operation: &'static str) -> Result<(usize, usize, Vec<f64>)> {
+        match self {
+            Self::F64Array2D { rows, cols, data } => Ok((rows, cols, data)),
+            other => Err(Error::TypeMismatch {
+                operation,
+                expected: "F64Array2D",
                 actual: other.kind_name().to_string(),
             }),
         }

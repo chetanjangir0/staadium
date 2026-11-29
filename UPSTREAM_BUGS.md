@@ -183,3 +183,21 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
    - `AddWindDefinitionASCE7Parameters` requires the wind definition (`AddWindDefinition(type_no, name)`) to exist beforehand, and accepts `I32Array` for `varUnitsData` and `varFactorsUserInput`.
    - `DefineEnclosedZone` / `GetEnclosedZone*` and `GetResponseSpectrumLoadCount` / `GetResponseSpectrumLoadList` / `GetResponseSpectrumLoad` / `UpdateResponseSpectrumLoad` are `STAAD.Pro 26` APIs (not present on `STAAD.Pro 25.00.00.539`, where `GetIDsOfNames` returns `DISP_E_UNKNOWNNAME`).
 
+---
+
+# Additional `osoutput.py` Bugs & Quirks Observed While Porting (`26.0.1.14`)
+
+1. **Wrong array sizing (`GetSupportCount()` instead of `len(nodelist)`) in `GetMatInfluenceAreas`:**
+   `GetMatInfluenceAreas(nodelist)` takes `nodelist` as input and documents the returned `yz`/`zx`/`xy` lists as *"ordered per node number in node list"* (even passing `GetNodeList()` in its own example), yet allocates the three `SAFEARRAY`s with `self._support.GetSupportCount()` instead of `len(nodelist)`. Staadium sizes all three `OutArray`s to `nodes.len()` and short-circuits empty input to `Ok(Vec::new())`.
+2. **Unguarded empty arrays in `GetBasePressures` and `GetTimeHistoryResponse`:**
+   - `GetBasePressures` allocates 0-length `SAFEARRAY`s when `nodelist` is empty (and passes `VT_EMPTY` via `make_safe_array_long_input([])`).
+   - `GetTimeHistoryResponse` allocates `make_safe_array_double(nsteps)` without guarding `nsteps <= 0`.
+   - Staadium short-circuits empty `nodes` / `step_count == 0` to `Ok(Vec::new())`.
+3. **Strict `result != 1` status check in `GetMultipleMemberSteelDesignResults` and `GetMultipleMemberSteelDesignMaxRatio`:**
+   Both check `if result != 1:` instead of truthy/non-negative status, which rejects `VARIANT_TRUE` (`-1` as `VT_I4`) or other non-`1` truthy COM returns. Staadium uses `check_truthy_status`.
+4. **Type-hint, buffer-size, and docstring mismatches (`osoutput.py`):**
+   - `GetIntermediateMemberTransDisplacements`, `GetIntermediateDeflectionAtDistance`, and `GetPMemberIntermediateForcesAtDistance` annotate `distance: int` while their docstrings and examples pass floats (`1.5`, `35.4`); `GetResultantForceAlongLineForParametricSurface` annotates `loadIdList: int` while its docstring and example pass `list[int]`. Staadium takes `f64` for `distance` and `&[LoadCaseId]` for `load_cases`.
+   - `GetIntermediateMemberTransDisplacements` and `GetIntermediateMemberAbsTransDisplacements` document 3 local components (`X, Y, Z`), while the implementation allocates `make_safe_array_double(6)` and returns 6 floats. Staadium preserves the 6-element COM buffer (`NodeDisplacements`) for buffer safety.
+   - `GetAllSolidVonMisesStresses` documents `list of float`, while the implementation passes a scalar `VT_R8 | VT_BYREF` and returns `float`; `GetStaticCheckResult` documents `(FX, FY, FZ, MZ, MY, MZ)` instead of `MX, MY, MZ`; `GetBucklingModeDisplacementAtNode` example swaps arguments `(node_list[0], 1)` instead of `(buckling_mode_no, node_no)`.
+   - `GetMemberDesignSectionName` raises an error on `""`; Staadium returns `Result<Option<String>>` (`None` on empty) consistently with `Property::beam_section_name`.
+

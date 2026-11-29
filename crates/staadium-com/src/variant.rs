@@ -8,10 +8,10 @@ use std::rc::Rc;
 
 use staadium_core::{ArrayOutKind, ComValue, Error, InvokeArg, Result, ScalarOutKind};
 use windows::Win32::Foundation::{VARIANT_BOOL, VARIANT_FALSE, VARIANT_TRUE};
-use windows::Win32::System::Com::{IDispatch, SAFEARRAY};
+use windows::Win32::System::Com::{IDispatch, SAFEARRAY, SAFEARRAYBOUND};
 use windows::Win32::System::Ole::{
-    SafeArrayAccessData, SafeArrayCreateVector, SafeArrayDestroy, SafeArrayGetLBound,
-    SafeArrayGetUBound, SafeArrayUnaccessData,
+    SafeArrayAccessData, SafeArrayCreate, SafeArrayCreateVector, SafeArrayDestroy, SafeArrayGetDim,
+    SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound, SafeArrayUnaccessData,
 };
 use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_ARRAY, VT_BOOL, VT_BSTR, VT_BYREF,
@@ -88,6 +88,36 @@ impl OwnedSafeArray {
             })
     }
 
+    fn create_2d(vt: VARENUM, rows: usize, cols: usize, operation: &'static str) -> Result<Self> {
+        let row_count = u32::try_from(rows).map_err(|_| Error::InvalidArgument {
+            parameter: "rows",
+            reason: format!("2D SAFEARRAY row count {rows} exceeds u32::MAX"),
+        })?;
+        let col_count = u32::try_from(cols).map_err(|_| Error::InvalidArgument {
+            parameter: "cols",
+            reason: format!("2D SAFEARRAY column count {cols} exceeds u32::MAX"),
+        })?;
+        let bounds = [
+            SAFEARRAYBOUND {
+                cElements: row_count,
+                lLbound: 0,
+            },
+            SAFEARRAYBOUND {
+                cElements: col_count,
+                lLbound: 0,
+            },
+        ];
+        // SAFETY: `SafeArrayCreate` allocates a 2D `SAFEARRAY` described by the 2-element `bounds` slice.
+        let raw = unsafe { SafeArrayCreate(vt, 2, bounds.as_ptr()) };
+        NonNull::new(raw)
+            .map(|ptr| Self { ptr })
+            .ok_or_else(|| Error::Com {
+                operation,
+                hresult: -2_147_024_882, // E_OUTOFMEMORY
+                message: "SafeArrayCreate returned null".to_string(),
+            })
+    }
+
     fn into_raw(self) -> *mut SAFEARRAY {
         let ptr = self.ptr.as_ptr();
         std::mem::forget(self);
@@ -135,6 +165,12 @@ pub(crate) enum PreparedArg {
         variant: VARIANT,
     },
     OutArray {
+        kind: ArrayOutKind,
+        original: OwnedSafeArray,
+        ptr_slot: Box<*mut SAFEARRAY>,
+        variant: VARIANT,
+    },
+    OutArray2D {
         kind: ArrayOutKind,
         original: OwnedSafeArray,
         ptr_slot: Box<*mut SAFEARRAY>,
@@ -253,6 +289,28 @@ impl PreparedArg {
                     variant,
                 })
             }
+            InvokeArg::OutArray2D { kind, rows, cols } => {
+                if *kind != ArrayOutKind::F64 {
+                    return Err(Error::InvalidArgument {
+                        parameter: "kind",
+                        reason: "OutArray2D currently supports ArrayOutKind::F64 only".to_string(),
+                    });
+                }
+                let original = OwnedSafeArray::create_2d(VT_R8, *rows, *cols, "OutArray2D")?;
+                let mut ptr_slot = Box::new(original.ptr.as_ptr());
+                let variant = byref_variant(
+                    VARENUM(VT_ARRAY.0 | VT_R8.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pparray: &raw mut *ptr_slot,
+                    },
+                );
+                Ok(Self::OutArray2D {
+                    kind: *kind,
+                    original,
+                    ptr_slot,
+                    variant,
+                })
+            }
         }
     }
 
@@ -265,7 +323,8 @@ impl PreparedArg {
             | Self::OutBool { variant, .. }
             | Self::OutString { variant, .. }
             | Self::OutVariant { variant, .. }
-            | Self::OutArray { variant, .. } => variant.clone(),
+            | Self::OutArray { variant, .. }
+            | Self::OutArray2D { variant, .. } => variant.clone(),
         }
     }
 
@@ -298,6 +357,32 @@ impl PreparedArg {
                 let value = unsafe { read_safearray_with_kind(current_ptr, kind, operation) };
                 if current_ptr != original.ptr.as_ptr() {
                     // COM replaced `*pparray`; destroy the new array we received after reading it.
+                    // SAFETY: `current_ptr` is non-null and distinct from `original.ptr`.
+                    unsafe {
+                        let _ = SafeArrayDestroy(current_ptr);
+                    }
+                }
+                value.map(Some)
+            }
+            Self::OutArray2D {
+                kind,
+                original,
+                ptr_slot,
+                ..
+            } => {
+                let _ = kind;
+                let current_ptr = *ptr_slot;
+                if current_ptr.is_null() {
+                    return Ok(Some(ComValue::F64Array2D {
+                        rows: 0,
+                        cols: 0,
+                        data: Vec::new(),
+                    }));
+                }
+                // SAFETY: `current_ptr` is a valid non-null 2D `VT_R8` `SAFEARRAY` owned by
+                // `original` (if unchanged) or returned by COM (if replaced).
+                let value = unsafe { read_safearray_2d_f64(current_ptr, operation) };
+                if current_ptr != original.ptr.as_ptr() {
                     // SAFETY: `current_ptr` is non-null and distinct from `original.ptr`.
                     unsafe {
                         let _ = SafeArrayDestroy(current_ptr);
@@ -380,7 +465,7 @@ fn com_value_to_owned_variant(val: &ComValue) -> Result<OwnedVariant> {
                 },
             ))
         }
-        ComValue::VariantArray(_) => Err(Error::InvalidArgument {
+        ComValue::F64Array2D { .. } | ComValue::VariantArray(_) => Err(Error::InvalidArgument {
             parameter: "args",
             reason: format!("unsupported `[in]` argument type `{}`", val.kind_name()),
         }),
@@ -482,6 +567,12 @@ pub(crate) fn variant_to_com_value(
             }
         };
         if psa.is_null() {
+            // SAFETY: `psa` is a valid non-null `SAFEARRAY` pointer.
+            let dims = unsafe { SafeArrayGetDim(psa) };
+            if dims == 2 && base_vt == VT_R8 {
+                // SAFETY: `psa` is verified 2D `VT_R8` `SAFEARRAY`.
+                return unsafe { read_safearray_2d_f64(psa, operation) };
+            }
             return match base_vt {
                 x if x == VT_I4 || x == VT_I2 => Ok(ComValue::I32Array(Vec::new())),
                 x if x == VT_R8 || x == VT_R4 => Ok(ComValue::F64Array(Vec::new())),
@@ -493,6 +584,12 @@ pub(crate) fn variant_to_com_value(
                     actual: format!("VT_ARRAY({})", base_vt.0),
                 }),
             };
+        }
+        // SAFETY: `psa` is a valid non-null `SAFEARRAY` pointer.
+        let dims = unsafe { SafeArrayGetDim(psa) };
+        if dims == 2 && base_vt == VT_R8 {
+            // SAFETY: `psa` is verified 2D `VT_R8` `SAFEARRAY`.
+            return unsafe { read_safearray_2d_f64(psa, operation) };
         }
         return match base_vt {
             x if x == VT_I4 => unsafe {
@@ -699,6 +796,90 @@ unsafe fn read_safearray_with_kind(
     }
 }
 
+unsafe fn safearray_dim_bounds(
+    psa: *const SAFEARRAY,
+    dim: u32,
+    operation: &'static str,
+) -> Result<(i32, i32)> {
+    // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer with at least `dim` dimensions.
+    let start = unsafe { SafeArrayGetLBound(psa, dim) }.map_err(|err| Error::Com {
+        operation,
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+    // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer with at least `dim` dimensions.
+    let end = unsafe { SafeArrayGetUBound(psa, dim) }.map_err(|err| Error::Com {
+        operation,
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+    Ok((start, end))
+}
+
+/// Reads a 2D `VT_R8` `SAFEARRAY` into row-major [`ComValue::F64Array2D`].
+///
+/// # Safety
+/// `psa` must point to a valid 2D `SAFEARRAY` whose elements are `f64` (`VT_R8`).
+unsafe fn read_safearray_2d_f64(
+    psa: *const SAFEARRAY,
+    operation: &'static str,
+) -> Result<ComValue> {
+    // SAFETY: Caller guarantees `psa` is a valid `SAFEARRAY` pointer.
+    let dims = unsafe { SafeArrayGetDim(psa) };
+    if dims != 2 {
+        return Err(Error::TypeMismatch {
+            operation,
+            expected: "2D SAFEARRAY",
+            actual: format!("{dims}D SAFEARRAY"),
+        });
+    }
+    // SAFETY: `psa` is verified 2D `SAFEARRAY`.
+    let (row_start, row_end) = unsafe { safearray_dim_bounds(psa, 1, operation) }?;
+    // SAFETY: `psa` is verified 2D `SAFEARRAY`.
+    let (col_start, col_end) = unsafe { safearray_dim_bounds(psa, 2, operation) }?;
+
+    if row_end < row_start || col_end < col_start {
+        return Ok(ComValue::F64Array2D {
+            rows: 0,
+            cols: 0,
+            data: Vec::new(),
+        });
+    }
+
+    let rows_i64 = i64::from(row_end) - i64::from(row_start) + 1;
+    let cols_i64 = i64::from(col_end) - i64::from(col_start) + 1;
+    let rows = usize::try_from(rows_i64).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected: "non-negative row count",
+        actual: rows_i64.to_string(),
+    })?;
+    let cols = usize::try_from(cols_i64).map_err(|_| Error::TypeMismatch {
+        operation,
+        expected: "non-negative column count",
+        actual: cols_i64.to_string(),
+    })?;
+
+    let mut data = Vec::with_capacity(rows * cols);
+    for row in row_start..=row_end {
+        for col in col_start..=col_end {
+            let indices = [row, col];
+            let mut value = 0.0_f64;
+            // SAFETY: `[row, col]` is within the verified bounds of `psa` and `value` matches `VT_R8`.
+            unsafe {
+                SafeArrayGetElement(psa, indices.as_ptr(), (&raw mut value).cast::<c_void>())
+            }
+            .map_err(|err| Error::Com {
+                operation,
+                hresult: err.code().0,
+                message: err.message(),
+            })?;
+            data.push(value);
+        }
+    }
+
+    Ok(ComValue::F64Array2D { rows, cols, data })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -867,6 +1048,46 @@ mod tests {
                 if items.len() == 2
                     && matches!(&items[0], ComValue::String(s) if s == "FYLD")
                     && matches!(&items[1], ComValue::F64(f) if (*f - 250.0).abs() < f64::EPSILON)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn out_array_2d_handles_populated_safearrays() -> Result<()> {
+        use windows::Win32::System::Ole::SafeArrayPutElement;
+
+        let apt = Rc::new(StaApartment::init()?);
+        let arg = PreparedArg::from_invoke_arg(&InvokeArg::OutArray2D {
+            kind: ArrayOutKind::F64,
+            rows: 2,
+            cols: 3,
+        })?;
+        if let PreparedArg::OutArray2D { ptr_slot, .. } = &arg {
+            for r in 0..2_i32 {
+                for c in 0..3_i32 {
+                    let indices = [r, c];
+                    let val = f64::from(r * 10 + c + 1);
+                    // SAFETY: `**ptr_slot` is a valid 2x3 `VT_R8` `SAFEARRAY` created above.
+                    unsafe {
+                        SafeArrayPutElement(
+                            **ptr_slot,
+                            indices.as_ptr(),
+                            (&raw const val).cast::<c_void>(),
+                        )
+                    }
+                    .map_err(|err| Error::Com {
+                        operation: "SafeArrayPutElement",
+                        hresult: err.code().0,
+                        message: err.message(),
+                    })?;
+                }
+            }
+        }
+        let decoded = arg.into_out_value(&apt, "test_2d")?;
+        assert!(matches!(
+            decoded,
+            Some(ComValue::F64Array2D { rows: 2, cols: 3, data })
+                if data == [1.0, 2.0, 3.0, 11.0, 12.0, 13.0]
         ));
         Ok(())
     }

@@ -1110,6 +1110,16 @@ impl GlobalAxis {
             Self::Z => 2,
         }
     }
+
+    /// Returns the uppercase axis string (`"X"`, `"Y"`, or `"Z"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::X => "X",
+            Self::Y => "Y",
+            Self::Z => "Z",
+        }
+    }
 }
 
 /// Direction specifier for distributed member loads (`AddMemberUniformForce`).
@@ -3607,4 +3617,453 @@ pub struct ResponseSpectrumLoadData {
     pub parameter_values: Vec<f64>,
     /// `(period, acceleration)` spectral data pairs.
     pub spectral_pairs: Vec<(f64, f64)>,
+}
+
+/// Nonlinear nodal displacement result returned by `Output::nl_node_displacements`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct NonlinearNodeDisplacements {
+    /// Load level factor at the queried nonlinear load step.
+    pub load_level: f64,
+    /// Global nodal displacements `(dx, dy, dz, rx, ry, rz)`.
+    pub displacements: NodeDisplacements,
+}
+
+/// Statics check result returned by `Output::static_check_result`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StaticCheckResult {
+    /// Sum of applied loads `[FX, FY, FZ, MX, MY, MZ]`.
+    pub loads: Force6,
+    /// Sum of support reactions `[FX, FY, FZ, MX, MY, MZ]`.
+    pub reactions: Force6,
+}
+
+/// Elastic mat foundation influence area components for one node (`Output::mat_influence_areas`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MatInfluenceArea {
+    /// Influence area in the YZ plane.
+    pub yz: f64,
+    /// Influence area in the ZX plane.
+    pub zx: f64,
+    /// Influence area in the XY plane.
+    pub xy: f64,
+}
+
+/// Base pressure components `(x, y, z)` at one node (`Output::base_pressures`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BasePressure {
+    /// Base pressure along global X.
+    pub x: f64,
+    /// Base pressure along global Y.
+    pub y: f64,
+    /// Base pressure along global Z.
+    pub z: f64,
+}
+
+/// Maximum section displacement and its position along a member (`Output::max_section_displacement`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SectionDisplacementExtrema {
+    /// Maximum section displacement in the queried global axis direction.
+    pub max_displacement: f64,
+    /// Distance along the member from the start node where `max_displacement` occurs.
+    pub position: f64,
+}
+
+/// Maximum compressive and tensile stresses and section corner indicators (`Output::max_beam_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MaxBeamStresses {
+    /// Maximum compressive stress on the beam.
+    pub max_compressive_stress: f64,
+    /// Section corner index (`1..=4`, or `0` for non-corner sections such as circular/pipe).
+    pub compressive_corner: i32,
+    /// Maximum tensile stress on the beam.
+    pub max_tensile_stress: f64,
+    /// Section corner index (`1..=4`, or `0` for non-corner sections such as circular/pipe).
+    pub tensile_corner: i32,
+}
+
+/// Intermediate local Y and Z deflections at a member section (`Output::intermediate_deflection_at_distance`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IntermediateDeflection {
+    /// Deflection in local Y.
+    pub dy: f64,
+    /// Deflection in local Z.
+    pub dz: f64,
+}
+
+/// Plate center shear stresses, bending moments, and membrane stresses (`Output::plate_center_stresses_and_moments`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateCenterStressesAndMoments {
+    /// Shear stress on local X face in Z direction (`SQX`).
+    pub sqx: f64,
+    /// Shear stress on local Y face in Z direction (`SQY`).
+    pub sqy: f64,
+    /// Moment per unit width about local X face (`MX`).
+    pub mx: f64,
+    /// Moment per unit width about local Y face (`MY`).
+    pub my: f64,
+    /// Torsional moment per unit width in local X-Y plane (`MXY`).
+    pub mxy: f64,
+    /// Axial membrane stress in local X direction (`SX`).
+    pub sx: f64,
+    /// Axial membrane stress in local Y direction (`SY`).
+    pub sy: f64,
+    /// In-plane shear stress in local X-Y plane (`SXY`).
+    pub sxy: f64,
+}
+
+/// Plate center normal principal stresses on top and bottom faces (`Output::plate_center_normal_principal_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateNormalPrincipalStresses {
+    /// Maximum in-plane principal stress on the top surface.
+    pub top_max: f64,
+    /// Minimum in-plane principal stress on the top surface.
+    pub top_min: f64,
+    /// Maximum in-plane principal stress on the bottom surface.
+    pub bottom_max: f64,
+    /// Minimum in-plane principal stress on the bottom surface.
+    pub bottom_min: f64,
+}
+
+/// Plate center shear and membrane stress components (`Output::plate_center_forces`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateCenterForces {
+    /// Shear stress on local X face in Z direction (`SQX`).
+    pub sqx: f64,
+    /// Shear stress on local Y face in Z direction (`SQY`).
+    pub sqy: f64,
+    /// Axial membrane stress in local X direction (`SX`).
+    pub sx: f64,
+    /// Axial membrane stress in local Y direction (`SY`).
+    pub sy: f64,
+    /// In-plane shear stress in local X-Y plane (`SXY`).
+    pub sxy: f64,
+}
+
+/// Plate center bending and torsional moments per unit width (`Output::plate_center_moments`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateCenterMoments {
+    /// Moment per unit width about local X face (`MX`).
+    pub mx: f64,
+    /// Moment per unit width about local Y face (`MY`).
+    pub my: f64,
+    /// Torsional moment per unit width in local X-Y plane (`MXY`).
+    pub mxy: f64,
+}
+
+/// Plate center principal stresses, maximum shear stresses, and principal angles (`Output::plate_center_principal_stresses_and_angles`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlatePrincipalStressesAndAngles {
+    /// Top-surface maximum in-plane principal stress.
+    pub top_max_principal: f64,
+    /// Top-surface minimum in-plane principal stress.
+    pub top_min_principal: f64,
+    /// Top-surface maximum in-plane shear stress.
+    pub top_max_shear: f64,
+    /// Bottom-surface maximum in-plane principal stress.
+    pub bottom_max_principal: f64,
+    /// Bottom-surface minimum in-plane principal stress.
+    pub bottom_min_principal: f64,
+    /// Bottom-surface maximum in-plane shear stress.
+    pub bottom_max_shear: f64,
+    /// Top-surface principal angle relative to local X axis.
+    pub top_angle: f64,
+    /// Bottom-surface principal angle relative to local X axis.
+    pub bottom_angle: f64,
+}
+
+/// Plate center Von Mises stresses on top and bottom surfaces (`Output::plate_center_von_mises_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateVonMisesStresses {
+    /// Von Mises stress on the top surface.
+    pub top: f64,
+    /// Von Mises stress on the bottom surface.
+    pub bottom: f64,
+}
+
+/// Complete 32-component plate stress state at a point (`Output::plate_stress_at_point`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlatePointStresses {
+    /// Index 0 (`None`).
+    pub none: f64,
+    /// Index 1 (`MaxAbs`).
+    pub max_abs: f64,
+    /// Index 2 (`TopMax`).
+    pub top_max: f64,
+    /// Index 3 (`TopMin`).
+    pub top_min: f64,
+    /// Index 4 (`TopTauMax`).
+    pub top_tau_max: f64,
+    /// Index 5 (`BotMax`).
+    pub bot_max: f64,
+    /// Index 6 (`BotMin`).
+    pub bot_min: f64,
+    /// Index 7 (`BotTauMax`).
+    pub bot_tau_max: f64,
+    /// Index 8 (`MaxVM`).
+    pub max_vm: f64,
+    /// Index 9 (`VMTopMax`).
+    pub vm_top_max: f64,
+    /// Index 10 (`VMBotMax`).
+    pub vm_bot_max: f64,
+    /// Index 11 (`MaxTresca`).
+    pub max_tresca: f64,
+    /// Index 12 (`TopTresca`).
+    pub top_tresca: f64,
+    /// Index 13 (`BotTresca`).
+    pub bot_tresca: f64,
+    /// Index 14 (`FX`).
+    pub fx: f64,
+    /// Index 15 (`FY`).
+    pub fy: f64,
+    /// Index 16 (`FXY`).
+    pub fxy: f64,
+    /// Index 17 (`MX`).
+    pub mx: f64,
+    /// Index 18 (`MY`).
+    pub my: f64,
+    /// Index 19 (`MZ`).
+    pub mz: f64,
+    /// Index 20 (`QX`).
+    pub qx: f64,
+    /// Index 21 (`QY`).
+    pub qy: f64,
+    /// Index 22 (`Global`).
+    pub global: f64,
+    /// Index 23 (`GlobalMembraneStresses`).
+    pub global_membrane_stresses: f64,
+    /// Index 24 (`GlobalshearStresses`).
+    pub global_shear_stresses: f64,
+    /// Index 25 (`BasePres`).
+    pub base_pres: f64,
+    /// Index 26 (`CombXTop`).
+    pub comb_x_top: f64,
+    /// Index 27 (`CombYTop`).
+    pub comb_y_top: f64,
+    /// Index 28 (`CombXYTop`).
+    pub comb_xy_top: f64,
+    /// Index 29 (`CombXBot`).
+    pub comb_x_bot: f64,
+    /// Index 30 (`CombYBot`).
+    pub comb_y_bot: f64,
+    /// Index 31 (`CombXYBot`).
+    pub comb_xy_bot: f64,
+}
+
+/// Cut-line definition for plate/surface resultant force queries.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CutLineSpec {
+    /// Cut-line start coordinates `[x, y, z]`.
+    pub start_point: Point3,
+    /// Cut-line end coordinates `[x, y, z]`.
+    pub end_point: Point3,
+    /// Whether resultant forces are expressed in local cut-line (`Local`) or global (`Global`) axes.
+    pub coordinate_system: CoordinateSystem,
+    /// Node representing the origin point for building the surface axis system.
+    pub origin_node: NodeId,
+    /// Node representing the second point for building the surface axis system.
+    pub second_node: NodeId,
+    /// Node representing the third point for building the surface axis system.
+    pub third_node: NodeId,
+}
+
+/// Solid normal stresses `[SXX, SYY, SZZ]` (`Output::solid_normal_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SolidNormalStresses {
+    /// Normal stress along X (`SXX`).
+    pub sxx: f64,
+    /// Normal stress along Y (`SYY`).
+    pub syy: f64,
+    /// Normal stress along Z (`SZZ`).
+    pub szz: f64,
+}
+
+/// Solid shear stresses `[SXY, SYZ, SZX]` (`Output::solid_shear_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SolidShearStresses {
+    /// Shear stress in XY (`SXY`).
+    pub sxy: f64,
+    /// Shear stress in YZ (`SYZ`).
+    pub syz: f64,
+    /// Shear stress in ZX (`SZX`).
+    pub szx: f64,
+}
+
+/// Solid principal stresses `[S1, S2, S3]` (`Output::solid_principal_stresses`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SolidPrincipalStresses {
+    /// First principal stress (`S1`).
+    pub s1: f64,
+    /// Second principal stress (`S2`).
+    pub s2: f64,
+    /// Third principal stress (`S3`).
+    pub s3: f64,
+}
+
+/// Modal mass participation factors along X, Y, and Z (`Output::modal_mass_participation_factors`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ModalMassParticipation {
+    /// Participation factor in global X.
+    pub x: f64,
+    /// Participation factor in global Y.
+    pub y: f64,
+    /// Participation factor in global Z.
+    pub z: f64,
+}
+
+/// Time-history integration step size and step count (`Output::time_history_integration_step_info`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TimeHistoryStepInfo {
+    /// Integration time step in seconds.
+    pub time_step: f64,
+    /// Number of integration time steps computed.
+    pub step_count: usize,
+}
+
+/// Degree of freedom code (`1..=6`) for time-history output queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TimeHistoryDof {
+    /// `1` — Translation/force along X (`Fx`).
+    Fx,
+    /// `2` — Translation/force along Y (`Fy`).
+    Fy,
+    /// `3` — Translation/force along Z (`Fz`).
+    Fz,
+    /// `4` — Rotation/moment about X (`Mx`).
+    Mx,
+    /// `5` — Rotation/moment about Y (`My`).
+    My,
+    /// `6` — Rotation/moment about Z (`Mz`).
+    Mz,
+}
+
+impl TimeHistoryDof {
+    /// Converts to the 1-based `OpenSTAAD` DOF code (`1..=6`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Fx => 1,
+            Self::Fy => 2,
+            Self::Fz => 3,
+            Self::Mx => 4,
+            Self::My => 5,
+            Self::Mz => 6,
+        }
+    }
+}
+
+/// Response quantity selector (`0..=2`) for time-history output queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TimeHistoryResponseType {
+    /// `0` — Displacement response.
+    Displacement,
+    /// `1` — Velocity response.
+    Velocity,
+    /// `2` — Acceleration response.
+    Acceleration,
+}
+
+impl TimeHistoryResponseType {
+    /// Converts to the `OpenSTAAD` response type code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Displacement => 0,
+            Self::Velocity => 1,
+            Self::Acceleration => 2,
+        }
+    }
+}
+
+/// Minimum/maximum time-history response and occurrence times (`Output::time_history_response_min_max`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TimeHistoryMinMax {
+    /// Maximum response value.
+    pub max: f64,
+    /// Time in seconds when `max` occurs.
+    pub max_time: f64,
+    /// Minimum response value.
+    pub min: f64,
+    /// Time in seconds when `min` occurs.
+    pub min_time: f64,
+}
+
+/// Critical section design forces `[FX, MY, MZ]` returned by `Output::member_steel_design_results`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberSteelDesignForces {
+    /// Axial force (`FX`).
+    pub fx: f64,
+    /// Minor/local Y bending moment (`MY`).
+    pub my: f64,
+    /// Major/local Z bending moment (`MZ`).
+    pub mz: f64,
+}
+
+/// Comprehensive steel design output for a single member (`Output::member_steel_design_results`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberSteelDesignResults {
+    /// Design code name.
+    pub design_code: String,
+    /// Design pass/fail status text.
+    pub design_status: String,
+    /// Governing utilization ratio.
+    pub critical_ratio: f64,
+    /// Allowable utilization ratio.
+    pub allowable_ratio: f64,
+    /// Governing load case ID.
+    pub critical_load_case: LoadCaseId,
+    /// Critical section location from member start in current base units.
+    pub critical_section: f64,
+    /// Governing design clause identifier.
+    pub critical_clause: String,
+    /// Assigned or selected steel section name.
+    pub design_section: String,
+    /// Critical section forces `(FX, MY, MZ)`.
+    pub design_forces: MemberSteelDesignForces,
+    /// Governing slenderness ratio `KL/r`.
+    pub kl_by_r: f64,
+}
+
+/// Steel design output for a member under a specific parameter block (`Output::multiple_member_steel_design_results`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MultipleMemberSteelDesignResults {
+    /// Design code name.
+    pub design_code: String,
+    /// Design pass/fail status text.
+    pub design_status: String,
+    /// Governing utilization ratio.
+    pub critical_ratio: f64,
+    /// Allowable utilization ratio.
+    pub allowable_ratio: f64,
+    /// Governing load case ID.
+    pub critical_load_case: LoadCaseId,
+    /// Governing design clause identifier.
+    pub critical_clause: String,
+    /// Assigned or selected steel section name.
+    pub design_section: String,
 }

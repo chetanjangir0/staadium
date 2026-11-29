@@ -250,6 +250,7 @@ fn com_value_to_opt_string(val: ComValue) -> Option<String> {
         | ComValue::String(_)
         | ComValue::I32Array(_)
         | ComValue::F64Array(_)
+        | ComValue::F64Array2D { .. }
         | ComValue::StringArray(_)
         | ComValue::VariantArray(_)
         | ComValue::Object(_) => None,
@@ -266,6 +267,7 @@ fn com_value_to_param_value(val: ComValue) -> Option<DesignParameterValue> {
         ComValue::Empty
         | ComValue::I32Array(_)
         | ComValue::F64Array(_)
+        | ComValue::F64Array2D { .. }
         | ComValue::StringArray(_)
         | ComValue::VariantArray(_)
         | ComValue::Object(_) => None,
