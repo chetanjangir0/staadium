@@ -72,6 +72,7 @@ Run these checks before considering any task or commit complete:
 
 - **Crates:** `staadium-core` (`#![forbid(unsafe_code)]`, domain types, `thiserror` `Error`, `ComTransport`/`ComObject` seam, `MockTransport`), `staadium-com` (isolated `unsafe` Windows `IDispatch` + `SAFEARRAY` + STA `CoInitializeEx` backend), and `staadium` (public facade re-exporting `staadium-core` and wiring `staadium-com`).
 - **API & Threading:** Synchronous, thread-pinned (`!Send` / `!Sync`) client; idiomatic `snake_case` methods with typed structs/enums and `#[doc(alias = "...")]` for `OpenSTAAD` names; optional `serde` and `mock` features.
+- **Upstream Baseline & Parity:** Target baseline commit and module/method parity are tracked in `UPSTREAM_PARITY.md` (`BentleySystems/openstaadpy` `26.0.1.14` @ `233a74351e4903c0e0fc01bd1ef6ad11b584b87a`). Update `UPSTREAM_PARITY.md` in each porting or upstream-sync commit.
 - **Upstream Bugs:** Logged in `UPSTREAM_BUGS.md`; never replicate `openstaadpy` wrapper bugs.
 
 ---

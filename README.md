@@ -84,6 +84,8 @@ Run a read-only live smoke test from WSL against a running Windows `STAAD.Pro` s
 ./target/x86_64-pc-windows-msvc/debug/examples/smoke_model.exe < /dev/null
 ```
 
-## Upstream `openstaadpy` Bug Fixes
+## Upstream Baseline, Parity & Bug Fixes
 
-Confirmed bugs in upstream `openstaadpy` are logged in [UPSTREAM_BUGS.md](UPSTREAM_BUGS.md) and fixed in Staadium (e.g. `GetEnvelopeIDs` and `GetLoadListfromLoadEnvelope` returning the filled `SAFEARRAY`s instead of the status integer).
+- **Tracked upstream snapshot:** [`BentleySystems/openstaadpy`](https://github.com/BentleySystems/openstaadpy) `main` / tag `26.0.1.14` (`233a74351e4903c0e0fc01bd1ef6ad11b584b87a`, committed `2026-09-29`).
+- **Module & method parity:** Tracked in [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md) along with instructions for diffing future upstream releases.
+- **Confirmed upstream bugs:** Logged in [UPSTREAM_BUGS.md](UPSTREAM_BUGS.md) and fixed in Staadium (e.g. `GetEnvelopeIDs` and `GetLoadListfromLoadEnvelope` returning the filled `SAFEARRAY`s instead of the status integer).
