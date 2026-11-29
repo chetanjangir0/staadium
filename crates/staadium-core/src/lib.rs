@@ -11,6 +11,8 @@ pub mod load;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod output;
+pub mod property;
+pub mod support;
 pub mod transport;
 pub mod types;
 
@@ -19,11 +21,15 @@ pub use error::{Error, OpenStaadErrorKind, Result};
 pub use geometry::Geometry;
 pub use load::Load;
 pub use output::Output;
+pub use property::Property;
+pub use support::Support;
 pub use transport::{
     ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, InvokeResult, ScalarOutKind,
 };
 pub use types::{
-    AppVersion, BaseUnit, BeamId, BeamIncidence, CoordinateSystem, EnvelopeDetails, EnvelopeId,
-    EnvelopeType, Force6, LoadCaseId, LoadType, MemberEnd, MemberEndForces, MinMaxExtrema,
-    MomentDirection, NodeDisplacements, NodeId, Point3, ShearDirection, SupportReactions,
+    AppVersion, BaseUnit, BeamId, BeamIncidence, BeamSectionProperties,
+    BeamSectionPropertiesDetailed, CoordinateSystem, EnvelopeDetails, EnvelopeId, EnvelopeType,
+    Force6, ForceUnit, LengthUnit, LoadCaseId, LoadType, MemberEnd, MemberEndForces, MinMaxExtrema,
+    MomentDirection, NodeDisplacements, NodeId, Point3, ShearDirection, SupportInfo,
+    SupportReactions, SupportType,
 };

@@ -1,7 +1,7 @@
 //! Shared internal helpers for `OpenSTAAD` `ComObject` wrappers.
 
 use crate::error::{Error, Result};
-use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg};
+use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
 
 /// Checks a return [`ComValue`] for a negative `OpenSTAAD` status code if it is an `I32`.
 pub(crate) fn check_optional_status(value: &ComValue) -> Result<()> {
@@ -9,6 +9,21 @@ pub(crate) fn check_optional_status(value: &ComValue) -> Result<()> {
         Error::check_status(*code)?;
     }
     Ok(())
+}
+
+/// Checks a truthy status return (`Bool(true)` / positive `I32` / `Empty`) and errors on
+/// `false`, `0`, or negative `OpenSTAAD` codes.
+pub(crate) fn check_truthy_status(value: &ComValue) -> Result<()> {
+    match value {
+        ComValue::I32(code) if *code < 0 => Err(Error::from_openstaad_code(*code)),
+        ComValue::Bool(false) | ComValue::I32(0) => Err(Error::from_openstaad_code(-1)),
+        ComValue::Bool(true) | ComValue::I32(_) | ComValue::Empty => Ok(()),
+        other => Err(Error::TypeMismatch {
+            operation: "OpenSTAAD status",
+            expected: "Bool or status I32",
+            actual: other.kind_name().to_string(),
+        }),
+    }
 }
 
 /// Calls a zero-argument `OpenSTAAD` count getter and validates it is non-negative.
@@ -43,4 +58,24 @@ pub(crate) fn query_presized_i32_list(
     check_optional_status(&res.return_value)?;
     let (_, mut outs) = res.into_out_values(list_method, 1)?;
     outs.remove(0).into_i32_array(list_method)
+}
+
+/// Invokes a zero-argument unit getter that writes into a single `VT_BYREF | VT_BSTR` out-param.
+pub(crate) fn query_unit_bstr(obj: &dyn ComObject, method: &'static str) -> Result<String> {
+    let res = obj.invoke(method, &[InvokeArg::OutScalar(ScalarOutKind::String)])?;
+    check_optional_status(&res.return_value)?;
+    let (_, mut outs) = res.into_out_values(method, 1)?;
+    outs.remove(0).into_string(method)
+}
+
+/// Converts a `Vec<T>` into a fixed-size `[T; N]`, returning [`Error::TypeMismatch`] on mismatch.
+pub(crate) fn vec_into_fixed<T, const N: usize>(
+    values: Vec<T>,
+    operation: &'static str,
+) -> Result<[T; N]> {
+    values.try_into().map_err(|v: Vec<T>| Error::TypeMismatch {
+        operation,
+        expected: "fixed-size array",
+        actual: format!("length {}", v.len()),
+    })
 }

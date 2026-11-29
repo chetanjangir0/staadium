@@ -475,3 +475,193 @@ pub struct MinMaxExtrema {
     /// Distance along the member where `max` occurs.
     pub max_position: f64,
 }
+
+/// Input force unit reported by `GetInputUnitForForce`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ForceUnit {
+    /// `"kip"` — Kilopound.
+    Kilopound,
+    /// `"lb"` — Pound.
+    Pound,
+    /// `"kg"` — Kilogram-force.
+    Kilogram,
+    /// `"mton"` — Metric ton-force.
+    MetricTon,
+    /// `"N"` — Newton.
+    Newton,
+    /// `"kN"` — Kilonewton.
+    KiloNewton,
+    /// `"mN"` — Meganewton.
+    MegaNewton,
+    /// `"dN"` — Decanewton.
+    DecaNewton,
+    /// Any other unit string returned by `OpenSTAAD`.
+    Other(String),
+}
+
+impl ForceUnit {
+    /// Maps an `OpenSTAAD` force unit symbol (e.g. `"kN"`, `"kip"`) to [`ForceUnit`].
+    #[must_use]
+    pub fn from_symbol(symbol: &str) -> Self {
+        match symbol {
+            "kip" => Self::Kilopound,
+            "lb" => Self::Pound,
+            "kg" => Self::Kilogram,
+            "mton" => Self::MetricTon,
+            "N" => Self::Newton,
+            "kN" => Self::KiloNewton,
+            "mN" => Self::MegaNewton,
+            "dN" => Self::DecaNewton,
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+/// Input length unit reported by `GetInputUnitForLength`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum LengthUnit {
+    /// `"in"` — Inch.
+    Inch,
+    /// `"ft"` — Foot.
+    Foot,
+    /// `"cm"` — Centimeter.
+    Centimeter,
+    /// `"m"` — Meter.
+    Meter,
+    /// `"mm"` — Millimeter.
+    Millimeter,
+    /// `"dm"` — Decimeter.
+    Decimeter,
+    /// `"km"` — Kilometer.
+    Kilometer,
+    /// Any other unit string returned by `OpenSTAAD`.
+    Other(String),
+}
+
+impl LengthUnit {
+    /// Maps an `OpenSTAAD` length unit symbol (e.g. `"m"`, `"ft"`) to [`LengthUnit`].
+    #[must_use]
+    pub fn from_symbol(symbol: &str) -> Self {
+        match symbol {
+            "in" => Self::Inch,
+            "ft" => Self::Foot,
+            "cm" => Self::Centimeter,
+            "m" => Self::Meter,
+            "mm" => Self::Millimeter,
+            "dm" => Self::Decimeter,
+            "km" => Self::Kilometer,
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+/// Cross-section properties returned by `GetBeamProperty`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BeamSectionProperties {
+    /// Width of the section.
+    pub width: f64,
+    /// Depth of the section.
+    pub depth: f64,
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Shear area in local Y (`Ay`; zero if shear deformation is ignored).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`; zero if shear deformation is ignored).
+    pub shear_area_z: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moment_of_inertia_z: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moment_of_inertia_y: f64,
+    /// Torsional constant (`Ix` / `J`).
+    pub torsional_constant: f64,
+}
+
+/// Extended cross-section properties returned by `GetBeamPropertyAll`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BeamSectionPropertiesDetailed {
+    /// Base section properties.
+    pub base: BeamSectionProperties,
+    /// Thickness of top flange (`tf`).
+    pub top_flange_thickness: f64,
+    /// Thickness of web (`tw`).
+    pub web_thickness: f64,
+}
+
+/// Support classification returned by `GetSupportType` / `GetSupportInformation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SupportType {
+    /// `0` — No support.
+    None,
+    /// `1` — Pinned support.
+    Pinned,
+    /// `2` — Fixed support.
+    Fixed,
+    /// `3` — Fixed support with releases.
+    FixedWithReleases,
+    /// `4` — Enforced support.
+    Enforced,
+    /// `5` — Enforced support with releases.
+    EnforcedWithReleases,
+    /// `6` — Inclined support.
+    Inclined,
+    /// `7` — Footing foundation.
+    Footing,
+    /// `8` — Elastic mat foundation.
+    ElasticMat,
+    /// `9` — Plate mat foundation.
+    PlateMat,
+    /// `10` — Multi-linear spring support.
+    MultiLinearSpring,
+    /// `11` — Generated pinned support.
+    GeneratedPinned,
+    /// `12` — Generated fixed support.
+    GeneratedFixed,
+    /// `13` — Generated fixed support with releases.
+    GeneratedFixedWithReleases,
+    /// Any unrecognized support type code.
+    Unknown(i32),
+}
+
+impl SupportType {
+    /// Maps a raw `OpenSTAAD` support type code to [`SupportType`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::None,
+            1 => Self::Pinned,
+            2 => Self::Fixed,
+            3 => Self::FixedWithReleases,
+            4 => Self::Enforced,
+            5 => Self::EnforcedWithReleases,
+            6 => Self::Inclined,
+            7 => Self::Footing,
+            8 => Self::ElasticMat,
+            9 => Self::PlateMat,
+            10 => Self::MultiLinearSpring,
+            11 => Self::GeneratedPinned,
+            12 => Self::GeneratedFixed,
+            13 => Self::GeneratedFixedWithReleases,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+/// Nodal support release flags and spring stiffnesses returned by `GetSupportInformation`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SupportInfo {
+    /// Support classification.
+    pub kind: SupportType,
+    /// 6-DOF release flags `[FX, FY, FZ, MX, MY, MZ]`.
+    pub releases: [i32; 6],
+    /// 6-DOF spring stiffness values `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
+    pub springs: [f64; 6],
+}

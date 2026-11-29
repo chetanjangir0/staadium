@@ -2,7 +2,8 @@
 
 use std::rc::Rc;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::helpers::{check_truthy_status, query_unit_bstr, vec_into_fixed};
 use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
     BeamId, CoordinateSystem, Force6, LoadCaseId, MemberEnd, MemberEndForces, MinMaxExtrema,
@@ -22,40 +23,21 @@ impl Output {
         Self { inner }
     }
 
-    fn check_truthy_status(value: &ComValue) -> Result<()> {
-        match value {
-            ComValue::I32(code) if *code < 0 => Err(Error::from_openstaad_code(*code)),
-            ComValue::Bool(false) | ComValue::I32(0) => Err(Error::from_openstaad_code(-1)),
-            ComValue::Bool(true) | ComValue::I32(_) | ComValue::Empty => Ok(()),
-            other => Err(Error::TypeMismatch {
-                operation: "Output status",
-                expected: "Bool or status I32",
-                actual: other.kind_name().to_string(),
-            }),
-        }
-    }
-
     fn query_f64_fixed<const N: usize>(
         &self,
         method: &'static str,
         args: &[InvokeArg],
     ) -> Result<[f64; N]> {
         let res = self.inner.invoke(method, args)?;
-        Self::check_truthy_status(&res.return_value)?;
+        check_truthy_status(&res.return_value)?;
         let (_, mut outs) = res.into_out_values(method, 1)?;
         let values = outs.remove(0).into_f64_array(method)?;
-        values
-            .try_into()
-            .map_err(|v: Vec<f64>| Error::TypeMismatch {
-                operation: method,
-                expected: "fixed-size f64 array",
-                actual: format!("length {}", v.len()),
-            })
+        vec_into_fixed(values, method)
     }
 
     fn query_min_max(&self, method: &'static str, args: &[InvokeArg]) -> Result<MinMaxExtrema> {
         let res = self.inner.invoke(method, args)?;
-        Self::check_truthy_status(&res.return_value)?;
+        check_truthy_status(&res.return_value)?;
         let (_, outs) = res.into_out_values(method, 4)?;
         Ok(MinMaxExtrema {
             min: outs[0].as_f64(method)?,
@@ -63,6 +45,36 @@ impl Output {
             max: outs[2].as_f64(method)?,
             max_position: outs[3].as_f64(method)?,
         })
+    }
+
+    /// Returns the output unit string for nodal displacement (e.g. `"mm"`, `"in"`).
+    #[doc(alias = "GetOutputUnitForDisplacement")]
+    pub fn output_unit_for_displacement(&self) -> Result<String> {
+        query_unit_bstr(&*self.inner, "GetOutputUnitForDisplacement")
+    }
+
+    /// Returns the output unit string for nodal rotation (e.g. `"rad"`).
+    #[doc(alias = "GetOutputUnitForRotation")]
+    pub fn output_unit_for_rotation(&self) -> Result<String> {
+        query_unit_bstr(&*self.inner, "GetOutputUnitForRotation")
+    }
+
+    /// Returns the output unit string for forces (e.g. `"kN"`, `"kip"`).
+    #[doc(alias = "GetOutputUnitForForce")]
+    pub fn output_unit_for_force(&self) -> Result<String> {
+        query_unit_bstr(&*self.inner, "GetOutputUnitForForce")
+    }
+
+    /// Returns the output unit string for moments (e.g. `"kN-m"`, `"kip-ft"`).
+    #[doc(alias = "GetOutputUnitForMoment")]
+    pub fn output_unit_for_moment(&self) -> Result<String> {
+        query_unit_bstr(&*self.inner, "GetOutputUnitForMoment")
+    }
+
+    /// Returns the output unit string for stresses (e.g. `"MPa"`, `"ksi"`).
+    #[doc(alias = "GetOutputUnitForStress")]
+    pub fn output_unit_for_stress(&self) -> Result<String> {
+        query_unit_bstr(&*self.inner, "GetOutputUnitForStress")
     }
 
     /// Returns `true` if analysis results are available for the active model.
@@ -258,7 +270,7 @@ impl Output {
                 InvokeArg::OutScalar(ScalarOutKind::F64),
             ],
         )?;
-        Self::check_truthy_status(&res.return_value)?;
+        check_truthy_status(&res.return_value)?;
         let (_, outs) = res.into_out_values("GetMemberSteelDesignRatio", 1)?;
         outs[0].as_f64("GetMemberSteelDesignRatio")
     }
@@ -368,6 +380,7 @@ mod tests {
 
     #[test]
     fn false_return_value_raises_openstaad_error() -> Result<()> {
+        use crate::error::Error;
         let out_mock = MockObject::new("OSOutput");
         out_mock.push_response(
             "GetSupportReactions",
@@ -376,10 +389,19 @@ mod tests {
                 out_values: vec![ComValue::F64Array(vec![0.0; 6])],
             }),
         )?;
+        out_mock.push_response(
+            "GetOutputUnitForForce",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String("kN".to_string())],
+            }),
+        )?;
 
         let staad = setup_staad_with_output(&out_mock)?;
-        let err = staad.output()?.support_reactions(99, 1);
+        let out = staad.output()?;
+        let err = out.support_reactions(99, 1);
         assert!(matches!(err, Err(Error::OpenStaad { code: -1, .. })));
+        assert_eq!(out.output_unit_for_force()?, "kN");
         Ok(())
     }
 }

@@ -5,10 +5,13 @@ use std::rc::Rc;
 
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
+use crate::helpers::query_unit_bstr;
 use crate::load::Load;
 use crate::output::Output;
+use crate::property::Property;
+use crate::support::Support;
 use crate::transport::{ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
-use crate::types::{AppVersion, BaseUnit};
+use crate::types::{AppVersion, BaseUnit, ForceUnit, LengthUnit};
 
 /// Synchronous, thread-pinned (`!Send` / `!Sync`) handle to an `OpenSTAAD` session.
 #[derive(Debug)]
@@ -80,6 +83,37 @@ impl Staadium {
     pub fn output(&self) -> Result<Output> {
         let obj = self.root.get_property("Output")?.into_object("Output")?;
         Ok(Output::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Property` sub-object wrapper (`staad.Property`).
+    #[doc(alias = "Property")]
+    pub fn property(&self) -> Result<Property> {
+        let obj = self
+            .root
+            .get_property("Property")?
+            .into_object("Property")?;
+        Ok(Property::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Support` sub-object wrapper (`staad.Support`).
+    #[doc(alias = "Support")]
+    pub fn support(&self) -> Result<Support> {
+        let obj = self.root.get_property("Support")?.into_object("Support")?;
+        Ok(Support::new(obj))
+    }
+
+    /// Returns the active input force unit for the open model.
+    #[doc(alias = "GetInputUnitForForce")]
+    pub fn input_unit_for_force(&self) -> Result<ForceUnit> {
+        let symbol = query_unit_bstr(&*self.root, "GetInputUnitForForce")?;
+        Ok(ForceUnit::from_symbol(&symbol))
+    }
+
+    /// Returns the active input length unit for the open model.
+    #[doc(alias = "GetInputUnitForLength")]
+    pub fn input_unit_for_length(&self) -> Result<LengthUnit> {
+        let symbol = query_unit_bstr(&*self.root, "GetInputUnitForLength")?;
+        Ok(LengthUnit::from_symbol(&symbol))
     }
 
     /// Opens the specified `.std` file in the connected `STAAD.Pro` session.
@@ -204,6 +238,20 @@ mod tests {
                 out_values: vec![],
             }),
         )?;
+        root.push_response(
+            "GetInputUnitForForce",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String("kN".to_string())],
+            }),
+        )?;
+        root.push_response(
+            "GetInputUnitForLength",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String("m".to_string())],
+            }),
+        )?;
 
         let transport = MockTransport::with_root(Rc::clone(&root));
         let staad = Staadium::connect_with(&transport)?;
@@ -212,6 +260,8 @@ mod tests {
         assert_eq!(ver.to_string(), "26.0.1.491");
         assert_eq!(staad.staad_file(true)?, r"C:\Models\frame.std");
         assert_eq!(staad.base_unit()?, BaseUnit::Metric);
+        assert_eq!(staad.input_unit_for_force()?, ForceUnit::KiloNewton);
+        assert_eq!(staad.input_unit_for_length()?, LengthUnit::Meter);
         Ok(())
     }
 
