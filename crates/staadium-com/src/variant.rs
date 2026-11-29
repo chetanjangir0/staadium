@@ -130,6 +130,10 @@ pub(crate) enum PreparedArg {
         storage: Box<BSTR>,
         variant: VARIANT,
     },
+    OutVariant {
+        storage: Box<OwnedVariant>,
+        variant: VARIANT,
+    },
     OutArray {
         kind: ArrayOutKind,
         original: OwnedSafeArray,
@@ -197,6 +201,16 @@ impl PreparedArg {
                 );
                 Ok(Self::OutString { storage, variant })
             }
+            InvokeArg::OutVariant => {
+                let mut storage = Box::new(OwnedVariant::empty());
+                let variant = byref_variant(
+                    VARENUM(VT_VARIANT.0 | VT_BYREF.0),
+                    VARIANT_0_0_0 {
+                        pvarVal: storage.as_mut_ptr(),
+                    },
+                );
+                Ok(Self::OutVariant { storage, variant })
+            }
             InvokeArg::OutArray { kind, len } => {
                 let elem_vt = match kind {
                     ArrayOutKind::I32 => VT_I4,
@@ -229,17 +243,25 @@ impl PreparedArg {
             | Self::OutF64 { variant, .. }
             | Self::OutBool { variant, .. }
             | Self::OutString { variant, .. }
+            | Self::OutVariant { variant, .. }
             | Self::OutArray { variant, .. } => variant.clone(),
         }
     }
 
-    pub(crate) fn into_out_value(self, operation: &'static str) -> Result<Option<ComValue>> {
+    pub(crate) fn into_out_value(
+        self,
+        apartment: &Rc<StaApartment>,
+        operation: &'static str,
+    ) -> Result<Option<ComValue>> {
         match self {
             Self::In(_) | Self::InByRefArray { .. } => Ok(None),
             Self::OutI32 { storage, .. } => Ok(Some(ComValue::I32(*storage))),
             Self::OutF64 { storage, .. } => Ok(Some(ComValue::F64(*storage))),
             Self::OutBool { storage, .. } => Ok(Some(ComValue::Bool(*storage != VARIANT_FALSE))),
             Self::OutString { storage, .. } => Ok(Some(ComValue::String(storage.to_string()))),
+            Self::OutVariant { storage, .. } => {
+                variant_to_com_value(storage.as_raw(), apartment, operation).map(Some)
+            }
             Self::OutArray {
                 kind,
                 original,
@@ -734,11 +756,12 @@ mod tests {
 
     #[test]
     fn out_array_handles_empty_and_populated_safearrays() -> Result<()> {
+        let apt = Rc::new(StaApartment::init()?);
         let empty = PreparedArg::from_invoke_arg(&InvokeArg::OutArray {
             kind: ArrayOutKind::I32,
             len: 0,
         })?;
-        let empty_val = empty.into_out_value("test_empty")?;
+        let empty_val = empty.into_out_value(&apt, "test_empty")?;
         assert!(matches!(empty_val, Some(ComValue::I32Array(v)) if v.is_empty()));
 
         let populated = PreparedArg::from_invoke_arg(&InvokeArg::OutArray {
@@ -762,8 +785,15 @@ mod tests {
                 let _ = SafeArrayUnaccessData(**ptr_slot);
             }
         }
-        let val = populated.into_out_value("test_populated")?;
+        let val = populated.into_out_value(&apt, "test_populated")?;
         assert!(matches!(val, Some(ComValue::I32Array(v)) if v == [10, 20, 30]));
+
+        let mut out_var = PreparedArg::from_invoke_arg(&InvokeArg::OutVariant)?;
+        if let PreparedArg::OutVariant { storage, .. } = &mut out_var {
+            **storage = com_value_to_owned_variant(&ComValue::F64Array(vec![0.0, 3.5, 7.0]))?;
+        }
+        let decoded_var = out_var.into_out_value(&apt, "test_out_variant")?;
+        assert!(matches!(decoded_var, Some(ComValue::F64Array(v)) if v == [0.0, 3.5, 7.0]));
         Ok(())
     }
 

@@ -163,7 +163,7 @@ impl WindowsComObject {
 
         let mut out_values = Vec::new();
         for item in prepared {
-            if let Some(val) = item.into_out_value("IDispatch::Invoke")? {
+            if let Some(val) = item.into_out_value(&self.apartment, "IDispatch::Invoke")? {
                 out_values.push(val);
             }
         }

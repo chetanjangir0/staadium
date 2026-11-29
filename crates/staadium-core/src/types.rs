@@ -1792,3 +1792,35 @@ pub struct Cis2SolidIncidence {
     /// Corner node connectivity.
     pub incidence: SolidIncidence,
 }
+
+/// Strongly typed physical member identifier in a STAAD model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct PhysicalMemberId(pub i32);
+
+impl PhysicalMemberId {
+    /// Returns the raw integer physical member number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for PhysicalMemberId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<PhysicalMemberId> for i32 {
+    fn from(value: PhysicalMemberId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for PhysicalMemberId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}

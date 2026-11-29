@@ -40,8 +40,8 @@ pub use types::{
     GroupType, GroupUpdateAction, HiddenEntityFilter, IntersectMethod, LengthUnit, LoadCaseId,
     LoadType, MatrixRebuildFrequency, MemberDesignParameter, MemberEnd, MemberEndForces,
     MemberLoadDirection, MinMaxExtrema, MomentDirection, NodeDisplacements, NodeId,
-    NonlinearAnalysisOptions, NonlinearTargetDof, PlateId, PlateIncidence, Point3, PrintOption,
-    ProfileSpecType, PropertyId, SectionCountry, ShearDirection, ShortJobInfo, SolidId,
-    SolidIncidence, SupportId, SupportInfo, SupportReactions, SupportType,
+    NonlinearAnalysisOptions, NonlinearTargetDof, PhysicalMemberId, PlateId, PlateIncidence,
+    Point3, PrintOption, ProfileSpecType, PropertyId, SectionCountry, ShearDirection, ShortJobInfo,
+    SolidId, SolidIncidence, SupportId, SupportInfo, SupportReactions, SupportType,
     TranslationalRepeatOptions,
 };

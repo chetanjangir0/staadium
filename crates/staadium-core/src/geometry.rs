@@ -10,8 +10,8 @@ use crate::transport::{ArrayOutKind, ComObject, ComValue, InvokeArg, ScalarOutKi
 use crate::types::{
     BeamId, BeamIncidence, BrokenBeams, Cis2MemberIncidence, Cis2NodeIncidence, Cis2PlateIncidence,
     Cis2SolidIncidence, EntityKind, GroupType, GroupUpdateAction, HiddenEntityFilter,
-    IntersectMethod, NodeId, PlateId, PlateIncidence, Point3, PropertyId, SolidId, SolidIncidence,
-    TranslationalRepeatOptions,
+    IntersectMethod, NodeId, PhysicalMemberId, PlateId, PlateIncidence, Point3, PropertyId,
+    SolidId, SolidIncidence, TranslationalRepeatOptions,
 };
 
 /// Wrapper around `OpenSTAAD`'s `Geometry` COM sub-object (`staad.Geometry`).
@@ -1517,6 +1517,289 @@ impl Geometry {
         }
         res.return_value.as_bool(method)
     }
+
+    /// Clears the current selection of physical members.
+    #[doc(alias = "ClearPhysicalMemberSelection")]
+    pub fn clear_physical_member_selection(&self) -> Result<()> {
+        self.clear_selection("ClearPhysicalMemberSelection")
+    }
+
+    /// Creates a physical member grouping the analytical `beams`, returning its [`PhysicalMemberId`].
+    #[doc(alias = "CreatePhysicalMember")]
+    pub fn create_physical_member(&self, beams: &[BeamId]) -> Result<PhysicalMemberId> {
+        if beams.is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "beams",
+                reason: "CreatePhysicalMember requires at least one analytical beam".to_string(),
+            });
+        }
+        let count = checked_i32_len(beams.len(), "beams")?;
+        let raw_beams: Vec<i32> = beams.iter().map(|b| b.get()).collect();
+        let res = self.inner.invoke(
+            "CreatePhysicalMember",
+            &[
+                InvokeArg::In(ComValue::I32(count)),
+                InvokeArg::In(ComValue::I32Array(raw_beams)),
+            ],
+        )?;
+        let id = Error::check_status(res.return_value.as_i32("CreatePhysicalMember")?)?;
+        if id == 0 {
+            return Err(Error::from_openstaad_code(-1));
+        }
+        Ok(PhysicalMemberId(id))
+    }
+
+    /// Deletes the physical member identified by `member`.
+    #[doc(alias = "DeletePhysicalMember")]
+    pub fn delete_physical_member(&self, member: impl Into<PhysicalMemberId>) -> Result<bool> {
+        self.invoke_i32_bool("DeletePhysicalMember", member.into().get())
+    }
+
+    /// Returns the number of analytical beams belonging to physical `member`.
+    #[doc(alias = "GetAnalyticalMemberCountForPhysicalMember")]
+    pub fn physical_member_analytical_count(
+        &self,
+        member: impl Into<PhysicalMemberId>,
+    ) -> Result<usize> {
+        let res = self.inner.invoke(
+            "GetAnalyticalMemberCountForPhysicalMember",
+            &[InvokeArg::In(ComValue::I32(member.into().get()))],
+        )?;
+        let count = Error::check_status(
+            res.return_value
+                .as_i32("GetAnalyticalMemberCountForPhysicalMember")?,
+        )?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "GetAnalyticalMemberCountForPhysicalMember",
+            expected: "non-negative analytical member count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the analytical [`BeamId`]s belonging to physical `member`.
+    #[doc(alias = "GetAnalyticalMembersForPhysicalMember")]
+    pub fn physical_member_analytical_beams(
+        &self,
+        member: impl Into<PhysicalMemberId>,
+    ) -> Result<Vec<BeamId>> {
+        let member_id = member.into();
+        let count = self.physical_member_analytical_count(member_id)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let count_i32 = checked_i32_len(count, "count")?;
+        let res = self.inner.invoke(
+            "GetAnalyticalMembersForPhysicalMember",
+            &[
+                InvokeArg::In(ComValue::I32(member_id.get())),
+                InvokeArg::In(ComValue::I32(count_i32)),
+                InvokeArg::OutArray {
+                    kind: ArrayOutKind::I32,
+                    len: count,
+                },
+            ],
+        )?;
+        check_truthy_status(&res.return_value)?;
+        let (_, mut outs) = res.into_out_values("GetAnalyticalMembersForPhysicalMember", 1)?;
+        let raw_ids = outs
+            .remove(0)
+            .into_i32_array("GetAnalyticalMembersForPhysicalMember")?;
+        Ok(raw_ids.into_iter().map(BeamId).collect())
+    }
+
+    /// Returns the highest physical member ID in the model, or `None` if none exist.
+    #[doc(alias = "GetLastPhysicalMemberNo")]
+    pub fn last_physical_member_no(&self) -> Result<Option<PhysicalMemberId>> {
+        self.last_entity_no("GetLastPhysicalMemberNo")
+            .map(|id| id.map(PhysicalMemberId))
+    }
+
+    /// Returns the number of currently selected physical members.
+    #[doc(alias = "GetNoOfSelectedPhysicalMembers")]
+    pub fn selected_physical_member_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetNoOfSelectedPhysicalMembers")
+    }
+
+    /// Returns the currently selected [`PhysicalMemberId`]s.
+    #[doc(alias = "GetSelectedPhysicalMembers")]
+    pub fn selected_physical_members(&self) -> Result<Vec<PhysicalMemberId>> {
+        query_presized_i32_list(
+            &*self.inner,
+            "GetNoOfSelectedPhysicalMembers",
+            "GetSelectedPhysicalMembers",
+        )
+        .map(|ids| ids.into_iter().map(PhysicalMemberId).collect())
+    }
+
+    /// Returns the total number of physical members in the active model.
+    #[doc(alias = "GetPhysicalMemberCount")]
+    pub fn physical_member_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetPhysicalMemberCount")
+    }
+
+    /// Returns all [`PhysicalMemberId`]s in the active model.
+    #[doc(alias = "GetPhysicalMemberList")]
+    pub fn physical_member_ids(&self) -> Result<Vec<PhysicalMemberId>> {
+        query_presized_i32_list(
+            &*self.inner,
+            "GetPhysicalMemberCount",
+            "GetPhysicalMemberList",
+        )
+        .map(|ids| ids.into_iter().map(PhysicalMemberId).collect())
+    }
+
+    /// Returns the external unique string identifier of physical `member`.
+    #[doc(alias = "GetPhysicalMemberUniqueID")]
+    pub fn physical_member_unique_id(&self, member: impl Into<PhysicalMemberId>) -> Result<String> {
+        self.get_unique_id("GetPhysicalMemberUniqueID", member.into().get())
+    }
+
+    /// Returns the total number of physical members via `GetPMemberCount`.
+    #[doc(alias = "GetPMemberCount")]
+    pub fn pmember_count(&self) -> Result<usize> {
+        query_count(&*self.inner, "GetPMemberCount")
+    }
+
+    /// Selects multiple physical members in the active model.
+    #[doc(alias = "SelectMultiplePhysicalMembers")]
+    pub fn select_multiple_physical_members(&self, members: &[PhysicalMemberId]) -> Result<()> {
+        let raw_ids: Vec<i32> = members.iter().map(|m| m.get()).collect();
+        let res = self.inner.invoke(
+            "SelectMultiplePhysicalMembers",
+            &[InvokeArg::In(ComValue::I32Array(raw_ids))],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Selects a single physical member in the active model.
+    #[doc(alias = "SelectPhysicalMember")]
+    pub fn select_physical_member(&self, member: impl Into<PhysicalMemberId>) -> Result<()> {
+        self.invoke_i32_void("SelectPhysicalMember", member.into().get())
+    }
+
+    /// Assigns an external unique string identifier to physical `member`.
+    #[doc(alias = "SetPhysicalMemberUniqueID")]
+    pub fn set_physical_member_unique_id(
+        &self,
+        member: impl Into<PhysicalMemberId>,
+        unique_id: &str,
+    ) -> Result<()> {
+        self.set_unique_id("SetPhysicalMemberUniqueID", member.into().get(), unique_id)
+    }
+
+    /// Returns all unique floor elevation coordinates in base length units.
+    #[doc(alias = "GetFloorLevels")]
+    pub fn floor_levels(&self) -> Result<Vec<f64>> {
+        match self.query_out_variant_list("GetFloorLevels", None)? {
+            Some(val) => val.into_f64_array("GetFloorLevels"),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Returns all node IDs located at `floor_level` in base length units.
+    #[doc(alias = "GetFloorNodesAtLevel")]
+    pub fn floor_nodes_at_level(&self, floor_level: f64) -> Result<Vec<NodeId>> {
+        match self
+            .query_out_variant_list("GetFloorNodesAtLevel", Some(ComValue::F64(floor_level)))?
+        {
+            Some(val) => val
+                .into_i32_array("GetFloorNodesAtLevel")
+                .map(|ids| ids.into_iter().map(NodeId).collect()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Returns all beam IDs located at `floor_level` in base length units.
+    #[doc(alias = "GetFloorBeamsAtLevel")]
+    pub fn floor_beams_at_level(&self, floor_level: f64) -> Result<Vec<BeamId>> {
+        match self
+            .query_out_variant_list("GetFloorBeamsAtLevel", Some(ComValue::F64(floor_level)))?
+        {
+            Some(val) => val
+                .into_i32_array("GetFloorBeamsAtLevel")
+                .map(|ids| ids.into_iter().map(BeamId).collect()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Identifies enclosed sub-floor boundaries formed by `nodes`, returning the boundary count.
+    #[doc(alias = "IdentifyFloorBoundariesFromNodes")]
+    pub fn identify_floor_boundaries_from_nodes(&self, nodes: &[NodeId]) -> Result<usize> {
+        let raw_nodes: Vec<i32> = nodes.iter().map(|n| n.get()).collect();
+        let res = self.inner.invoke(
+            "IdentifyFloorBoundariesFromNodes",
+            &[InvokeArg::In(ComValue::I32Array(raw_nodes))],
+        )?;
+        let count = Error::check_status(
+            res.return_value
+                .as_i32("IdentifyFloorBoundariesFromNodes")?,
+        )?;
+        usize::try_from(count).map_err(|_| Error::TypeMismatch {
+            operation: "IdentifyFloorBoundariesFromNodes",
+            expected: "non-negative boundary count",
+            actual: count.to_string(),
+        })
+    }
+
+    /// Returns the perimeter node IDs of the sub-floor at 0-based `boundary_index`.
+    #[doc(alias = "GetFloorBoundaryNodesByIndex")]
+    pub fn floor_boundary_nodes_by_index(&self, boundary_index: usize) -> Result<Vec<NodeId>> {
+        let index = checked_i32_len(boundary_index, "boundary_index")?;
+        match self
+            .query_out_variant_list("GetFloorBoundaryNodesByIndex", Some(ComValue::I32(index)))?
+        {
+            Some(val) => val
+                .into_i32_array("GetFloorBoundaryNodesByIndex")
+                .map(|ids| ids.into_iter().map(NodeId).collect()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Returns the perimeter beam IDs of the sub-floor at 0-based `boundary_index`.
+    #[doc(alias = "GetFloorBoundaryBeamsByIndex")]
+    pub fn floor_boundary_beams_by_index(&self, boundary_index: usize) -> Result<Vec<BeamId>> {
+        let index = checked_i32_len(boundary_index, "boundary_index")?;
+        match self
+            .query_out_variant_list("GetFloorBoundaryBeamsByIndex", Some(ComValue::I32(index)))?
+        {
+            Some(val) => val
+                .into_i32_array("GetFloorBoundaryBeamsByIndex")
+                .map(|ids| ids.into_iter().map(BeamId).collect()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Returns the enclosed area of the sub-floor at 0-based `boundary_index` in base length squared units.
+    #[doc(alias = "GetFloorBoundaryAreaByIndex")]
+    pub fn floor_boundary_area_by_index(&self, boundary_index: usize) -> Result<f64> {
+        let index = checked_i32_len(boundary_index, "boundary_index")?;
+        let res = self.inner.invoke(
+            "GetFloorBoundaryAreaByIndex",
+            &[InvokeArg::In(ComValue::I32(index)), InvokeArg::OutVariant],
+        )?;
+        Error::check_status(res.return_value.as_i32("GetFloorBoundaryAreaByIndex")?)?;
+        let (_, mut outs) = res.into_out_values("GetFloorBoundaryAreaByIndex", 1)?;
+        outs.remove(0).as_f64("GetFloorBoundaryAreaByIndex")
+    }
+
+    fn query_out_variant_list(
+        &self,
+        method: &'static str,
+        first_arg: Option<ComValue>,
+    ) -> Result<Option<ComValue>> {
+        let res = match first_arg {
+            Some(arg) => self
+                .inner
+                .invoke(method, &[InvokeArg::In(arg), InvokeArg::OutVariant])?,
+            None => self.inner.invoke(method, &[InvokeArg::OutVariant])?,
+        };
+        let count = Error::check_status(res.return_value.as_i32(method)?)?;
+        if count == 0 {
+            return Ok(None);
+        }
+        let (_, mut outs) = res.into_out_values(method, 1)?;
+        Ok(Some(outs.remove(0)))
+    }
 }
 
 fn parse_solid_incidence(outs: &[ComValue], operation: &'static str) -> Result<SolidIncidence> {
@@ -2258,6 +2541,132 @@ mod tests {
                 },
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn handles_physical_members() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "CreatePhysicalMember",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(11),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetAnalyticalMemberCountForPhysicalMember",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetAnalyticalMembersForPhysicalMember",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![ComValue::I32Array(vec![1, 2])],
+            }),
+        )?;
+        geom.push_response(
+            "GetLastPhysicalMemberNo",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(11),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetPhysicalMemberCount",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetPhysicalMemberList",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::I32Array(vec![11])],
+            }),
+        )?;
+        geom.push_response(
+            "GetPhysicalMemberUniqueID",
+            Ok(InvokeResult {
+                return_value: ComValue::String("pm-uid".to_string()),
+                out_values: vec![],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(
+            g.create_physical_member(&[BeamId(1), BeamId(2)])?,
+            PhysicalMemberId(11)
+        );
+        assert_eq!(
+            g.physical_member_analytical_beams(11)?,
+            vec![BeamId(1), BeamId(2)]
+        );
+        assert_eq!(g.last_physical_member_no()?, Some(PhysicalMemberId(11)));
+        assert_eq!(g.physical_member_ids()?, vec![PhysicalMemberId(11)]);
+        assert_eq!(g.physical_member_unique_id(11)?, "pm-uid");
+        Ok(())
+    }
+
+    #[test]
+    fn handles_floor_levels_and_boundaries() -> Result<()> {
+        let geom = MockObject::new("OSGeometry");
+        geom.push_response(
+            "GetFloorLevels",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(2),
+                out_values: vec![ComValue::F64Array(vec![0.0, 3.5])],
+            }),
+        )?;
+        geom.push_response(
+            "GetFloorNodesAtLevel",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::Empty],
+            }),
+        )?;
+        geom.push_response(
+            "IdentifyFloorBoundariesFromNodes",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
+                out_values: vec![],
+            }),
+        )?;
+        geom.push_response(
+            "GetFloorBoundaryNodesByIndex",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(4),
+                out_values: vec![ComValue::I32Array(vec![1, 2, 3, 4])],
+            }),
+        )?;
+        geom.push_response(
+            "GetFloorBoundaryAreaByIndex",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![ComValue::F64(24.5)],
+            }),
+        )?;
+
+        let staad = setup_staad_with_geometry(&geom)?;
+        let g = staad.geometry()?;
+
+        assert_eq!(g.floor_levels()?, vec![0.0, 3.5]);
+        assert_eq!(g.floor_nodes_at_level(3.5)?, Vec::<NodeId>::new());
+        assert_eq!(
+            g.identify_floor_boundaries_from_nodes(&[NodeId(1), NodeId(2), NodeId(3), NodeId(4)])?,
+            1
+        );
+        assert_eq!(
+            g.floor_boundary_nodes_by_index(0)?,
+            vec![NodeId(1), NodeId(2), NodeId(3), NodeId(4)]
+        );
+        assert!((g.floor_boundary_area_by_index(0)? - 24.5).abs() < f64::EPSILON);
         Ok(())
     }
 }

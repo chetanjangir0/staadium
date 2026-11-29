@@ -44,6 +44,9 @@ pub enum InvokeArg {
     InByRef(ComValue),
     /// Mutable `[out]` scalar parameter (`VT_BYREF`).
     OutScalar(ScalarOutKind),
+    /// Server-allocated `[in, out] VARIANT*` parameter (`VT_VARIANT | VT_BYREF`),
+    /// used when `OpenSTAAD` populates an un-sized array or scalar directly.
+    OutVariant,
     /// Pre-sized `[out]` `SAFEARRAY` parameter (`VT_ARRAY | VT_BYREF`).
     OutArray {
         /// Element type of the pre-allocated array.
