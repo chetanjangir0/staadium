@@ -38,6 +38,9 @@ pub enum ArrayOutKind {
 pub enum InvokeArg {
     /// Read-only `[in]` value.
     In(ComValue),
+    /// `[in]` `SAFEARRAY` passed by reference (`VT_BYREF | VT_ARRAY | ...`),
+    /// required by `OpenSTAAD` methods whose IDL declares `VARIANT*` array inputs.
+    InByRef(ComValue),
     /// Mutable `[out]` scalar parameter (`VT_BYREF`).
     OutScalar(ScalarOutKind),
     /// Pre-sized `[out]` `SAFEARRAY` parameter (`VT_ARRAY | VT_BYREF`).
@@ -252,4 +255,9 @@ pub trait ComTransport: fmt::Debug {
 
     /// Connects to or opens a specific `.std` model path (expects a Windows path).
     fn open_file(&self, windows_path: &str) -> Result<Rc<dyn ComObject>>;
+
+    /// Launches a fresh `STAAD.Pro` COM automation server (`CoCreateInstance`).
+    fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
+        Err(Error::UnsupportedPlatform)
+    }
 }

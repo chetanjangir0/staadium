@@ -517,6 +517,22 @@ impl ForceUnit {
             other => Self::Other(other.to_string()),
         }
     }
+
+    /// Converts to the `OpenSTAAD` integer force unit code (`0..=7`) for `NewSTAADFile`/`SetInputUnits`.
+    #[must_use]
+    pub const fn as_code(&self) -> Option<i32> {
+        match self {
+            Self::Kilopound => Some(0),
+            Self::Pound => Some(1),
+            Self::Kilogram => Some(2),
+            Self::MetricTon => Some(3),
+            Self::Newton => Some(4),
+            Self::KiloNewton => Some(5),
+            Self::MegaNewton => Some(6),
+            Self::DecaNewton => Some(7),
+            Self::Other(_) => None,
+        }
+    }
 }
 
 /// Input length unit reported by `GetInputUnitForLength`.
@@ -555,6 +571,21 @@ impl LengthUnit {
             "dm" => Self::Decimeter,
             "km" => Self::Kilometer,
             other => Self::Other(other.to_string()),
+        }
+    }
+
+    /// Converts to the `OpenSTAAD` integer length unit code (`0..=7`) for `NewSTAADFile`/`SetInputUnits`.
+    #[must_use]
+    pub const fn as_code(&self) -> Option<i32> {
+        match self {
+            Self::Inch => Some(0),
+            Self::Foot => Some(1),
+            Self::Centimeter => Some(3),
+            Self::Meter => Some(4),
+            Self::Millimeter => Some(5),
+            Self::Decimeter => Some(6),
+            Self::Kilometer => Some(7),
+            Self::Other(_) => None,
         }
     }
 }

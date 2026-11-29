@@ -26,6 +26,20 @@ pub(crate) fn check_truthy_status(value: &ComValue) -> Result<()> {
     }
 }
 
+/// Checks a COM `BOOL`/`VARIANT_BOOL` return where `-1` (`VARIANT_TRUE`) or positive `I32`
+/// indicates success and `false` or `0` indicates failure.
+pub(crate) fn check_com_bool_return(value: &ComValue, operation: &'static str) -> Result<()> {
+    match value {
+        ComValue::Bool(false) | ComValue::I32(0) => Err(Error::from_openstaad_code(-1)),
+        ComValue::Bool(true) | ComValue::Empty | ComValue::I32(_) => Ok(()),
+        other => Err(Error::TypeMismatch {
+            operation,
+            expected: "Bool, I32, or Empty",
+            actual: other.kind_name().to_string(),
+        }),
+    }
+}
+
 /// Calls a zero-argument `OpenSTAAD` count getter and validates it is non-negative.
 pub(crate) fn query_count(obj: &dyn ComObject, method: &'static str) -> Result<usize> {
     let res = obj.invoke(method, &[])?;

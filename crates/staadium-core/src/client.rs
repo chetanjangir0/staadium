@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::command::Command;
 use crate::error::{Error, Result};
 use crate::geometry::Geometry;
-use crate::helpers::{check_optional_status, query_unit_bstr};
+use crate::helpers::{check_com_bool_return, check_optional_status, query_unit_bstr};
 use crate::load::Load;
 use crate::output::Output;
 use crate::property::Property;
@@ -43,6 +43,15 @@ impl Staadium {
             });
         }
         let root = transport.open_file(windows_path)?;
+        Ok(Self {
+            root,
+            _not_send_sync: PhantomData,
+        })
+    }
+
+    /// Launches a fresh `STAAD.Pro` COM instance via the supplied [`ComTransport`].
+    pub fn launch_new_with(transport: &dyn ComTransport) -> Result<Self> {
+        let root = transport.launch_new()?;
         Ok(Self {
             root,
             _not_send_sync: PhantomData,
@@ -133,14 +142,14 @@ impl Staadium {
             "SaveModel",
             &[InvokeArg::In(ComValue::I32(i32::from(silent)))],
         )?;
-        check_optional_status(&res.return_value)
+        check_com_bool_return(&res.return_value, "SaveModel")
     }
 
     /// Pushes pending structural changes to the `STAAD.Pro` UI/model engine.
     #[doc(alias = "UpdateStructure")]
     pub fn update_structure(&self) -> Result<()> {
         let res = self.root.invoke("UpdateStructure", &[])?;
-        check_optional_status(&res.return_value)
+        check_com_bool_return(&res.return_value, "UpdateStructure")
     }
 
     /// Enables or disables silent mode (`SetSilentMode`) in `STAAD.Pro`.
@@ -235,6 +244,71 @@ impl Staadium {
     #[doc(alias = "CloseSTAADFile")]
     pub fn close_staad_file(&self) -> Result<()> {
         self.root.invoke("CloseSTAADFile", &[])?;
+        Ok(())
+    }
+
+    /// Creates a new `.std` model at `windows_path` with initial `length_unit` and `force_unit`.
+    #[doc(alias = "NewSTAADFile")]
+    pub fn new_staad_file(
+        &self,
+        windows_path: &str,
+        length_unit: &LengthUnit,
+        force_unit: &ForceUnit,
+    ) -> Result<()> {
+        if windows_path.trim().is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "windows_path",
+                reason: "model file path must not be empty".to_string(),
+            });
+        }
+        let len_code = length_unit
+            .as_code()
+            .ok_or_else(|| Error::InvalidArgument {
+                parameter: "length_unit",
+                reason: "unsupported custom LengthUnit code".to_string(),
+            })?;
+        let force_code = force_unit.as_code().ok_or_else(|| Error::InvalidArgument {
+            parameter: "force_unit",
+            reason: "unsupported custom ForceUnit code".to_string(),
+        })?;
+        let res = self.root.invoke(
+            "NewSTAADFile",
+            &[
+                InvokeArg::In(ComValue::String(windows_path.to_string())),
+                InvokeArg::In(ComValue::I32(len_code)),
+                InvokeArg::In(ComValue::I32(force_code)),
+            ],
+        )?;
+        check_com_bool_return(&res.return_value, "NewSTAADFile")
+    }
+
+    /// Sets the active input length and force units for the open model.
+    #[doc(alias = "SetInputUnits")]
+    pub fn set_input_units(&self, length_unit: &LengthUnit, force_unit: &ForceUnit) -> Result<()> {
+        let len_code = length_unit
+            .as_code()
+            .ok_or_else(|| Error::InvalidArgument {
+                parameter: "length_unit",
+                reason: "unsupported custom LengthUnit code".to_string(),
+            })?;
+        let force_code = force_unit.as_code().ok_or_else(|| Error::InvalidArgument {
+            parameter: "force_unit",
+            reason: "unsupported custom ForceUnit code".to_string(),
+        })?;
+        let res = self.root.invoke(
+            "SetInputUnits",
+            &[
+                InvokeArg::In(ComValue::I32(len_code)),
+                InvokeArg::In(ComValue::I32(force_code)),
+            ],
+        )?;
+        check_com_bool_return(&res.return_value, "SetInputUnits")
+    }
+
+    /// Closes the connected `STAAD.Pro` application instance.
+    #[doc(alias = "Quit")]
+    pub fn quit(&self) -> Result<()> {
+        self.root.invoke("Quit", &[])?;
         Ok(())
     }
 
@@ -425,6 +499,51 @@ mod tests {
             staad.analyze_ex(true, false, true)?,
             AnalysisStatus::CompletedWithWarnings
         );
+        Ok(())
+    }
+
+    #[test]
+    fn new_staad_file_accepts_variant_true_minus_one_and_rejects_zero() -> Result<()> {
+        let root = MockObject::new("OSRoot");
+        root.push_response(
+            "NewSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(-1),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "NewSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        root.push_response(
+            "SetInputUnits",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(-1),
+                out_values: vec![],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(root);
+        let staad = Staadium::launch_new_with(&transport)?;
+        staad.new_staad_file(
+            r"C:\Temp\scratch.std",
+            &LengthUnit::Meter,
+            &ForceUnit::KiloNewton,
+        )?;
+        assert!(
+            staad
+                .new_staad_file(
+                    r"C:\Temp\scratch.std",
+                    &LengthUnit::Meter,
+                    &ForceUnit::KiloNewton,
+                )
+                .is_err()
+        );
+        staad.set_input_units(&LengthUnit::Foot, &ForceUnit::Kilopound)?;
         Ok(())
     }
 }

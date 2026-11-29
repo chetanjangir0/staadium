@@ -130,6 +130,10 @@ impl Support {
     }
 
     /// Assigns `support` to one or more `nodes`.
+    ///
+    /// Note: in `STAAD.Pro 25`, `AssignSupportToNode` with a multi-element `SAFEARRAY`
+    /// may only assign the first node; prefer [`Support::assign_support_to_entity_list`]
+    /// for batch node assignment.
     #[doc(alias = "AssignSupportToNode")]
     pub fn assign_support_to_nodes(
         &self,
@@ -140,8 +144,25 @@ impl Support {
         let res = self.inner.invoke(
             "AssignSupportToNode",
             &[
-                InvokeArg::In(ComValue::I32Array(raw_nodes)),
+                InvokeArg::InByRef(ComValue::I32Array(raw_nodes)),
                 InvokeArg::In(ComValue::I32(support.into().get())),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Assigns `support` to a list of node/plate entity IDs (`AssignSupportToEntityList`).
+    #[doc(alias = "AssignSupportToEntityList")]
+    pub fn assign_support_to_entity_list(
+        &self,
+        support: impl Into<SupportId>,
+        entities: &[i32],
+    ) -> Result<()> {
+        let res = self.inner.invoke(
+            "AssignSupportToEntityList",
+            &[
+                InvokeArg::In(ComValue::I32(support.into().get())),
+                InvokeArg::InByRef(ComValue::I32Array(entities.to_vec())),
             ],
         )?;
         check_truthy_status(&res.return_value)
@@ -276,7 +297,7 @@ mod tests {
             assert!(matches!(
                 args,
                 [
-                    InvokeArg::In(ComValue::I32Array(nodes)),
+                    InvokeArg::InByRef(ComValue::I32Array(nodes)),
                     InvokeArg::In(ComValue::I32(1)),
                 ] if *nodes == [1, 2]
             ));
@@ -304,6 +325,20 @@ mod tests {
         )?;
         assert_eq!(spring, SupportId(2));
         sup.assign_support_to_nodes(&[NodeId(1), NodeId(2)], fixed)?;
+        sup_mock.set_handler("AssignSupportToEntityList", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::In(ComValue::I32(1)),
+                    InvokeArg::InByRef(ComValue::I32Array(entities)),
+                ] if *entities == [1, 2]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::Bool(true),
+                out_values: vec![],
+            })
+        })?;
+        sup.assign_support_to_entity_list(fixed, &[1, 2])?;
         sup.delete_support(spring)?;
         Ok(())
     }

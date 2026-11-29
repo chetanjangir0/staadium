@@ -2,11 +2,13 @@
 
 use std::rc::Rc;
 
-use staadium_core::{ComObject, ComTransport, Error, Result};
+use staadium_core::{ComObject, ComTransport, ComValue, Error, InvokeArg, Result};
 use windows::Win32::Foundation::MK_E_UNAVAILABLE;
-use windows::Win32::System::Com::{CLSIDFromProgID, CoGetObject, IDispatch};
+use windows::Win32::System::Com::{
+    CLSCTX_LOCAL_SERVER, CLSIDFromProgID, CoCreateInstance, IDispatch,
+};
 use windows::Win32::System::Ole::GetActiveObject;
-use windows::core::{HSTRING, Interface, w};
+use windows::core::{Interface, w};
 
 use crate::apartment::StaApartment;
 use crate::dispatch::WindowsComObject;
@@ -52,17 +54,34 @@ impl ComTransport for WindowsComTransport {
     }
 
     fn open_file(&self, windows_path: &str) -> Result<Rc<dyn ComObject>> {
-        let apartment = Rc::new(StaApartment::init()?);
-        let wide_path = HSTRING::from(windows_path);
+        let root = self.connect_active().or_else(|_| self.launch_new())?;
+        root.invoke(
+            "OpenSTAADFile",
+            &[InvokeArg::In(ComValue::String(windows_path.to_string()))],
+        )?;
+        Ok(root)
+    }
 
-        // SAFETY: `wide_path` is a null-terminated UTF-16 string and `apartment` has initialized
-        // STA COM on the current thread.
-        let dispatch: IDispatch =
-            unsafe { CoGetObject(&wide_path, None) }.map_err(|err| Error::Com {
-                operation: "CoGetObject",
+    fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
+        let apartment = Rc::new(StaApartment::init()?);
+
+        // SAFETY: `w!("StaadPro.OpenSTAAD")` is a static null-terminated UTF-16 ProgID string.
+        let clsid =
+            unsafe { CLSIDFromProgID(w!("StaadPro.OpenSTAAD")) }.map_err(|err| Error::Com {
+                operation: "CLSIDFromProgID",
                 hresult: err.code().0,
                 message: err.message(),
             })?;
+
+        // SAFETY: `clsid` is valid and `apartment` initialized STA COM on the calling thread.
+        let dispatch: IDispatch =
+            unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_LOCAL_SERVER) }.map_err(
+                |err| Error::Com {
+                    operation: "CoCreateInstance",
+                    hresult: err.code().0,
+                    message: err.message(),
+                },
+            )?;
 
         Ok(WindowsComObject::new(dispatch, apartment))
     }

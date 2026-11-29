@@ -42,3 +42,15 @@ pub fn open_file(windows_path: &str) -> Result<Staadium> {
         Err(Error::UnsupportedPlatform)
     }
 }
+
+/// Launches a fresh `STAAD.Pro` COM server via `CoCreateInstance`.
+pub fn launch_new() -> Result<Staadium> {
+    #[cfg(windows)]
+    {
+        Staadium::launch_new_with(&WindowsComTransport)
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Error::UnsupportedPlatform)
+    }
+}

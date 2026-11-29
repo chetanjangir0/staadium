@@ -214,4 +214,8 @@ impl ComTransport for MockTransport {
         }
         self.connect_active()
     }
+
+    fn launch_new(&self) -> Result<Rc<dyn ComObject>> {
+        self.connect_active()
+    }
 }
