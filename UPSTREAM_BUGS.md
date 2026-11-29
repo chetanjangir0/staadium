@@ -110,3 +110,15 @@ pre-sized SAFEARRAY by reference, which is what the fix above makes unnecessary.
 `GetLoadCombinationCaseNumbers` returns the bare `...[0]` (a COM array, not a
 `list`). Not a bug, but wrapping both in `list(...)` would make the return types
 consistent.
+
+---
+
+# Live-Verified `STAAD.Pro 25` / `openstaadpy` COM Quirks
+
+Observed during live testing against `STAAD.Pro 25.00.00.539`:
+
+1. **`openstaadpy` `connect(filepath)` (`CoGetObject` on `.std`):**
+   `openstaadroot.py` calls `comtypes.client.CoGetObject(filePath, dynamic=True)` when a path is passed. Windows fails with `HRESULT 0x800401e6` (`Bad extension for file`) for `.std` files. Staadium's `open_file(path)` connects/launches `StaadPro.OpenSTAAD` and calls `OpenSTAADFile(path)` instead.
+2. **`AssignSupportToNode` with multi-node arrays vs `AssignSupportToEntityList`:**
+   In `STAAD.Pro 25.00.00.539`, `AssignSupportToNode([1, 2], support_id)` (both `VT_ARRAY | VT_I4` and `VT_BYREF | VT_ARRAY | VT_I4`) only assigned the support to Node `1`, whereas `AssignSupportToEntityList(support_id, [1, 2])` assigned both Node `1` and Node `2`.
+

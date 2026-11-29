@@ -97,7 +97,10 @@ Derived from proven large-scale Rust ports (e.g., Anthropic's Python-to-Rust por
 - **Fix root causes, not symptoms:** Do not paper over COM marshaling or ownership bugs with retries or silent fallbacks.
 - **Dependency discipline:** Never manually edit `Cargo.lock`. Ask before adding new crates to `Cargo.toml`.
 - **No emojis in code or comments:** Keep identifiers, log strings, comments, and docs plain ASCII/standard technical text.
-- **Continuous rule refinement:** Whenever a mistake or subtle COM pitfall is discovered and fixed, encode it as a test, lint, or rule in `AGENTS.md` so it cannot recur.
+- **Continuous rule refinement:** Whenever a mistake or subtle COM pitfall is discovered and fixed, encode it as a test, lint, or rule in `AGENTS.md` so it cannot recur:
+  - Several `OpenSTAAD` boolean-returning COM methods (`NewSTAADFile`, `SetInputUnits`, `SaveModel`) return `VT_I4(-1)` (`VARIANT_TRUE`); use `check_com_bool_return` rather than treating `< 0` as an `OpenSTAAD` error code.
+  - `StaadPro.OpenSTAAD` is a single-instance LocalServer (`CoCreateInstance` attaches to an active `Bentley.Staad.exe` if one is already running), and `NewSTAADFile`/`OpenSTAADFile`/post-analysis result loading finish asynchronously on the STAAD UI thread.
+  - `CoGetObject` rejects `.std` paths (`HRESULT 0x800401e6`); open `.std` models via `OpenSTAADFile` on a connected `IDispatch` root.
 
 ---
 
