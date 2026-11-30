@@ -201,3 +201,25 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
    - `GetAllSolidVonMisesStresses` documents `list of float`, while the implementation passes a scalar `VT_R8 | VT_BYREF` and returns `float`; `GetStaticCheckResult` documents `(FX, FY, FZ, MZ, MY, MZ)` instead of `MX, MY, MZ`; `GetBucklingModeDisplacementAtNode` example swaps arguments `(node_list[0], 1)` instead of `(buckling_mode_no, node_no)`.
    - `GetMemberDesignSectionName` raises an error on `""`; Staadium returns `Result<Option<String>>` (`None` on empty) consistently with `Property::beam_section_name`.
 
+---
+
+# Additional `osproperty.py` Bugs & Quirks Observed While Porting (`26.0.1.14`)
+
+1. **Off-by-one `plate_node_index + 1` in `GetElementOffSetSpec`:**
+   `GetElementOffSetSpec(plate_id, plate_node_index)` documents `plate_node_index` as 1-based `(1/2/3/4)` and passes `1` in its own example (matching `GetElementLocalOffset`, `GetElementGlobalOffSet`, and `CreateElementOffsetSpec`), yet calls COM with `plate_node_index + 1` (turning corner `1` into `2` and corner `4` into `5`). Staadium passes `plate_node_index` directly.
+2. **Wrong boundary-point count used for `is_inner == true` in `GetUptGeneralProfileBoundaryPoints`:**
+   After calling `GetUptGeneralProfilePointsCount`, `osproperty.py` always sizes both `SAFEARRAY`s with `vt_CountOfOuter[0]` even when `is_inner` is `True`, and does not guard `count == 0`. Staadium selects `counts.inner` when `is_inner` is `true` and short-circuits `0` to `Ok(Vec::new())`.
+3. **Unguarded empty `SAFEARRAY` allocations (16 methods):**
+   `GetSectionPropertyList`, `GetSectionPropertyAssignedBeamList`, `GetIsotropicMaterialAssignedBeamList`, `GetIsotropicMaterialAssignedPlateList`, `GetIsotropicMaterialAssignedSolidList`, `GetUserProvidedTableList`, `GetUserProvidedTableSectionList`, `GetThicknessPropertyList`, `GetThicknessPropertyAssignedPlateList`, `GetMemberListByAttribute`, `GetMemberListByAttributeIndex`, `GetInactiveMemberList`, `GetMemberAttributeList`, `GetFireProofedBeamList`, `GetFireProofingSpecAssignedBeamList`, and `GetUptGeneralProfileBoundaryPoints` allocate `SAFEARRAY`s with `count == 0`. Staadium short-circuits `count == 0` to `Ok(Vec::new())`.
+4. **Inconsistent string, parameter, and docstring mismatches (`osproperty.py`):**
+   - `GetPropertyUniqueID(property_unique_id)` misnames its integer `PropertyId` parameter as `property_unique_id` and documents return type `int` for a string; `CreateParametricSurfaceThicknessProperty` is omitted from `self._functions` (while `CreatePlateThicknessProperty` is listed twice).
+   - `GetMaterialPropertyEx` example unpacks 11 values (including `shear_modulus`) while the COM method and docstring return 10 values (omitting `shear_modulus`); `CreateWideFlangePropertyFromTable` annotates `spec_type: str` while passing integer `9` in its example.
+   - `GetMemberReleaseSpec` and `GetMemberReleaseSpecEx` docstrings mislabel the `(releases, spring_constants)` and `(releases, spring_constants, mp_factor, mp_factor_list)` outputs; `GetBeamConstants` docstring says *"Retrieve beta angle"*; `GetOrthotropic3DMaterialProperties` returns bare COM arrays instead of `list(...)` like `GetOrthotropic2DMaterialProperties`.
+   - String getters (`GetBeamSectionDisplayName`, `GetBeamSectionName`, `GetSolidMaterialName`, `GetPropertyUniqueID`, `GetSectionPropertyName`, `GetStandardSection*`) mix raising `OsErrorBase(-1)` on `""` with returning `""`; Staadium returns `Result<Option<String>>` (`None` on empty) uniformly.
+5. **Live-verified `STAAD.Pro 25` `OSProperty` COM quirks:**
+   - `DeleteAllControlDependentRelations` returns `VT_I4(-1)` (`VARIANT_TRUE`) on success; `osproperty.py` raises `OsErrorBase(-1)` on any `< 0` return. Staadium validates it via `check_com_bool_return`.
+   - `CreateIsotropicMaterialConcrete` raises an uncaught COM server exception (`0x80010105` `RPC_E_SERVERFAULT`) if `bPhysical` is passed as `VT_I4` instead of `VT_BOOL`; Staadium passes `ComValue::Bool(spec.is_physical)` for `Steel`, `Concrete`, `Aluminum`, and `Timber`.
+   - `CreateTaperedIProperty` requires all 7 floats even though `osproperty.py` documents `F6` and `F7` as optional; `TaperedISpec::to_vec` fills omitted `bottom_flange_width`/`bottom_flange_thickness` with `top_flange_width`/`top_flange_thickness`.
+   - `GetIsotropicMaterialProperties` uses a 1-based material index (returning `""` at `0` and `"STEEL"` at `1`), whereas `GetIsotropicMaterialPropertiesEx` and `GetIsotropicMaterialPropertiesAssigned` are 0-based (contradicting the `osproperty.py` docstring).
+   - `GetMaterialPropertyCount` and `GetMemberCountByAttributeIndex` / `GetMemberListByAttributeIndex` are `STAAD.Pro 26` APIs (`DISP_E_UNKNOWNNAME` `0x80020006` on `STAAD.Pro 25`), and `GetElementOffSetSpec` crashes `Bentley.Staad.exe` (`0x800706be`) in `STAAD.Pro 25` when querying a populated plate corner offset (`GetElementLocalOffset` / `GetElementGlobalOffSet` succeed cleanly).
+

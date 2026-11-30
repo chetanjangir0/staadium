@@ -1300,17 +1300,39 @@ impl SectionCountry {
     }
 }
 
-/// Profile specification type passed to `Property::create_beam_property_from_table`.
+/// Profile specification type passed to `Property::create_*_property_from_table`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum ProfileSpecType {
+    /// `-1` — User-defined parameters (`DEFINE`, e.g. `PIPE` / `TUBE` dimensions).
+    Define,
     /// `0` — Standard (`ST`).
     Standard,
+    /// `1` — Single angle with reversed Y-Z axes (`RA`).
+    ReverseAngle,
     /// `2` — Double profile (`D`).
     Double,
+    /// `3` — Double angle with long legs back-to-back (`LD`).
+    LongLegDoubleAngle,
+    /// `4` — Double angle with short legs back-to-back (`SD`).
+    ShortLegDoubleAngle,
     /// `5` — Tee section cut from I-shape (`T`).
     Tee,
+    /// `6` — Composite section (`CM`).
+    Composite,
+    /// `7` — Top cover plate (`TC`).
+    TopCoverPlate,
+    /// `8` — Bottom cover plate (`BC`).
+    BottomCoverPlate,
+    /// `9` — Top and bottom cover plates (`TB`).
+    TopBottomCoverPlate,
+    /// `10` — Aluminum double profile (`BA`).
+    AluminumDouble,
+    /// `11` — Front-to-front channel (`FR`).
+    FrontToFront,
+    /// `12` — Double angle in star arrangement (`SA`).
+    StarAngle,
     /// Any other specification code.
     Other(i32),
 }
@@ -1320,9 +1342,20 @@ impl ProfileSpecType {
     #[must_use]
     pub const fn as_code(self) -> i32 {
         match self {
+            Self::Define => -1,
             Self::Standard => 0,
+            Self::ReverseAngle => 1,
             Self::Double => 2,
+            Self::LongLegDoubleAngle => 3,
+            Self::ShortLegDoubleAngle => 4,
             Self::Tee => 5,
+            Self::Composite => 6,
+            Self::TopCoverPlate => 7,
+            Self::BottomCoverPlate => 8,
+            Self::TopBottomCoverPlate => 9,
+            Self::AluminumDouble => 10,
+            Self::FrontToFront => 11,
+            Self::StarAngle => 12,
             Self::Other(code) => code,
         }
     }
@@ -4066,4 +4099,1359 @@ pub struct MultipleMemberSteelDesignResults {
     pub critical_clause: String,
     /// Assigned or selected steel section name.
     pub design_section: String,
+}
+
+/// Strongly typed member or element specification ID returned by `Create*Spec`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct MemberSpecId(pub i32);
+
+impl MemberSpecId {
+    /// Returns the raw integer specification ID.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for MemberSpecId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<MemberSpecId> for i32 {
+    fn from(value: MemberSpecId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for MemberSpecId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Strongly typed User Provided Table (UPT) reference ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct UptTableId(pub i32);
+
+impl UptTableId {
+    /// Returns the raw integer UPT table ID.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for UptTableId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<UptTableId> for i32 {
+    fn from(value: UptTableId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for UptTableId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Strongly typed fire-proofing specification ID/index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct FireProofingSpecId(pub i32);
+
+impl FireProofingSpecId {
+    /// Returns the raw integer fire-proofing specification ID/index.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for FireProofingSpecId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<FireProofingSpecId> for i32 {
+    fn from(value: FireProofingSpecId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for FireProofingSpecId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Solid shape type passed to `Property::create_beam_property_from_table_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SolidShapeType {
+    /// `1` — Plate strip.
+    PlateStrip,
+    /// `2` — Solid rectangle.
+    SolidRect,
+    /// `3` — Solid round.
+    SolidRound,
+    /// `4` — Round bar.
+    Round,
+    /// `5` — Cable.
+    Cable,
+    /// Any other solid shape code.
+    Other(i32),
+}
+
+impl SolidShapeType {
+    /// Converts to the `OpenSTAAD` integer solid shape code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::PlateStrip => 1,
+            Self::SolidRect => 2,
+            Self::SolidRound => 3,
+            Self::Round => 4,
+            Self::Cable => 5,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Tube cross-section shape passed to `Property::create_tapered_tube_property`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TaperedTubeType {
+    /// `0` — Circular tube.
+    Round,
+    /// `1` — 16-sided (hexdecagonal) tube.
+    Hexdecagonal,
+    /// `2` — 12-sided (dodecagonal) tube.
+    Dodecagonal,
+    /// `3` — 8-sided (octagonal) tube.
+    Octagonal,
+    /// `4` — 6-sided (hexagonal) tube.
+    Hexagonal,
+    /// `5` — Square tube.
+    Square,
+}
+
+impl TaperedTubeType {
+    /// Converts to the `OpenSTAAD` integer tube type code (`0..=5`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Round => 0,
+            Self::Hexdecagonal => 1,
+            Self::Dodecagonal => 2,
+            Self::Octagonal => 3,
+            Self::Hexagonal => 4,
+            Self::Square => 5,
+        }
+    }
+}
+
+/// Profile type passed to `Property::create_assign_profile_property`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum AssignProfileType {
+    /// `0` — Angle.
+    Angle,
+    /// `1` — Double angle.
+    DoubleAngle,
+    /// `2` — Beam.
+    Beam,
+    /// `3` — Column.
+    Column,
+    /// `4` — Channel.
+    Channel,
+}
+
+impl AssignProfileType {
+    /// Converts to the `OpenSTAAD` integer profile type code (`0..=4`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Angle => 0,
+            Self::DoubleAngle => 1,
+            Self::Beam => 2,
+            Self::Column => 3,
+            Self::Channel => 4,
+        }
+    }
+}
+
+/// General prismatic section definition passed to `Property::create_prismatic_general_property`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PrismaticGeneralSpec {
+    /// Cross-sectional area (`Ax`).
+    pub ax: f64,
+    /// Shear area along local Y (`Ay`; `0.0` ignores shear deformation).
+    pub ay: f64,
+    /// Shear area along local Z (`Az`; `0.0` ignores shear deformation).
+    pub az: f64,
+    /// Torsional constant (`Ix`).
+    pub ix: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub iy: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub iz: f64,
+    /// Depth along local Y (`YD`).
+    pub yd: f64,
+    /// Depth along local Z (`ZD`).
+    pub zd: f64,
+    /// Stem depth (Tee) or top width (trapezoid) (`YB`).
+    pub yb: f64,
+    /// Stem width (Tee) or bottom width (trapezoid) (`ZB`).
+    pub zb: f64,
+}
+
+impl PrismaticGeneralSpec {
+    /// Packs the 10 properties in `OpenSTAAD` array order.
+    #[must_use]
+    pub const fn to_array(self) -> [f64; 10] {
+        [
+            self.ax, self.ay, self.az, self.ix, self.iy, self.iz, self.yd, self.zd, self.yb,
+            self.zb,
+        ]
+    }
+}
+
+/// Tapered I-section dimensions passed to `Property::create_tapered_i_property`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TaperedISpec {
+    /// `F1` — Depth of section at start node.
+    pub start_depth: f64,
+    /// `F2` — Thickness of web.
+    pub web_thickness: f64,
+    /// `F3` — Depth of section at end node.
+    pub end_depth: f64,
+    /// `F4` — Width of top flange.
+    pub top_flange_width: f64,
+    /// `F5` — Thickness of top flange.
+    pub top_flange_thickness: f64,
+    /// `F6` — Width of bottom flange (defaults to `top_flange_width` if omitted).
+    pub bottom_flange_width: Option<f64>,
+    /// `F7` — Thickness of bottom flange (defaults to `top_flange_thickness` if omitted).
+    pub bottom_flange_thickness: Option<f64>,
+}
+
+impl TaperedISpec {
+    /// Converts to the 7-element array required by `CreateTaperedIProperty`,
+    /// defaulting `bottom_flange_width` to `top_flange_width` and
+    /// `bottom_flange_thickness` to `top_flange_thickness`.
+    #[must_use]
+    pub fn to_vec(self) -> Vec<f64> {
+        vec![
+            self.start_depth,
+            self.web_thickness,
+            self.end_depth,
+            self.top_flange_width,
+            self.top_flange_thickness,
+            self.bottom_flange_width.unwrap_or(self.top_flange_width),
+            self.bottom_flange_thickness
+                .unwrap_or(self.top_flange_thickness),
+        ]
+    }
+}
+
+/// Material/elastic constants assigned to a beam (`Property::beam_constants`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberConstants {
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio.
+    pub poisson: f64,
+    /// Weight density.
+    pub density: f64,
+    /// Coefficient of thermal expansion (`alpha`).
+    pub alpha: f64,
+    /// Damping ratio.
+    pub damping_ratio: f64,
+}
+
+/// Extended section property type code and parameter list (`GetSectionPropertyValuesEx` / `GetBeamSectionPropertyValuesEx`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SectionPropertyValuesEx {
+    /// Section property type code (e.g. `610` for `BEAM ST`, `672` for `PRISMATIC RECT`).
+    pub property_type: i32,
+    /// Up to 24 property parameter values returned by `OpenSTAAD`.
+    pub values: Vec<f64>,
+}
+
+/// Section centroid offsets along local Y and Z axes (`Property::centroid_location_for_section`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SectionCentroid {
+    /// Offset along local Y axis.
+    pub y_offset: f64,
+    /// Offset along local Z axis.
+    pub z_offset: f64,
+}
+
+/// User Provided Table (UPT) shape category passed to `CreateUPTTable` / `CreateUPTTableEx`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum UptTableType {
+    /// `1` — Wide flange (`scUserTableWideFlangeTitle`).
+    WideFlange,
+    /// `2` — Channel (`scUserTableChannelTitle`).
+    Channel,
+    /// `3` — Angle (`scUserTableAngleTitle`).
+    Angle,
+    /// `4` — Double angle (`scUserTableDoubleAngleTitle`).
+    DoubleAngle,
+    /// `5` — Tee (`scUserTableTeeTitle`).
+    Tee,
+    /// `6` — Pipe (`scUserTablePipeTitle`).
+    Pipe,
+    /// `7` — Tube (`scUserTableTubeTitle`).
+    Tube,
+    /// `8` — General (`scUserTableGeneralTitle`).
+    General,
+    /// `9` — I-section (`scUserTableIsectionTitle`).
+    ISection,
+    /// `10` — Prismatic (`scUserTablePrismaticTitle`).
+    Prismatic,
+    /// Any other UPT table type code.
+    Other(i32),
+}
+
+impl UptTableType {
+    /// Converts to the `OpenSTAAD` integer UPT table type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::WideFlange => 1,
+            Self::Channel => 2,
+            Self::Angle => 3,
+            Self::DoubleAngle => 4,
+            Self::Tee => 5,
+            Self::Pipe => 6,
+            Self::Tube => 7,
+            Self::General => 8,
+            Self::ISection => 9,
+            Self::Prismatic => 10,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// User Provided Table (UPT) section type code returned by `GetUserProvidedTableSectionType` / `GetUserProvidedTableSectionProperties`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum UptSectionType {
+    /// `412` — Wide flange.
+    WideFlange,
+    /// `422` — Channel.
+    Channel,
+    /// `432` — Angle.
+    Angle,
+    /// `442` — Double angle.
+    DoubleAngle,
+    /// `452` — Tee.
+    Tee,
+    /// `462` — Pipe.
+    Pipe,
+    /// `472` — Tube.
+    Tube,
+    /// `482` — General.
+    General,
+    /// `492` — I-section.
+    ISection,
+    /// `502` — Prismatic.
+    Prismatic,
+    /// Any other UPT section type code.
+    Other(i32),
+}
+
+impl UptSectionType {
+    /// Constructs a [`UptSectionType`] from an `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            412 => Self::WideFlange,
+            422 => Self::Channel,
+            432 => Self::Angle,
+            442 => Self::DoubleAngle,
+            452 => Self::Tee,
+            462 => Self::Pipe,
+            472 => Self::Tube,
+            482 => Self::General,
+            492 => Self::ISection,
+            502 => Self::Prismatic,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Converts to the raw `OpenSTAAD` integer UPT section type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::WideFlange => 412,
+            Self::Channel => 422,
+            Self::Angle => 432,
+            Self::DoubleAngle => 442,
+            Self::Tee => 452,
+            Self::Pipe => 462,
+            Self::Tube => 472,
+            Self::General => 482,
+            Self::ISection => 492,
+            Self::Prismatic => 502,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Properties for a wide-flange UPT section (`Property::add_upt_property_wide_flange`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptWideFlangeSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Depth of section (`D`).
+    pub depth: f64,
+    /// Web thickness (`Tw`).
+    pub web_thickness: f64,
+    /// Top flange width (`Wf`).
+    pub top_flange_width: f64,
+    /// Top flange thickness (`Tf`).
+    pub top_flange_thickness: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Shear area in local Y (`Ay`; `0.0` ignores shear deformation).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`; `0.0` ignores shear deformation).
+    pub shear_area_z: f64,
+}
+
+/// Properties for an unequal wide-flange UPT section (`Property::add_upt_property_wide_flange_unequal`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptWideFlangeUnequalSpec {
+    /// Cross-sectional area (`Ax`).
+    pub ax: f64,
+    /// Depth of section (`D`).
+    pub d: f64,
+    /// Thickness of web (`Tw`).
+    pub tw: f64,
+    /// Width of top flange (`Wf`).
+    pub wf: f64,
+    /// Thickness of top flange (`Tf`).
+    pub tf: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub iz: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub iy: f64,
+    /// Torsional constant (`Ix`).
+    pub ix: f64,
+    /// Shear area in local Y (`Ay`).
+    pub ay: f64,
+    /// Shear area in local Z (`Az`).
+    pub az: f64,
+    /// Width of bottom flange (`Wf1`).
+    pub wf1: f64,
+    /// Thickness of bottom flange (`Tf1`).
+    pub tf1: f64,
+}
+
+impl UptWideFlangeUnequalSpec {
+    /// Packs the 12 values in `OpenSTAAD` parameter array order.
+    #[must_use]
+    pub const fn to_array(self) -> [f64; 12] {
+        [
+            self.ax, self.d, self.tw, self.wf, self.tf, self.iz, self.iy, self.ix, self.ay,
+            self.az, self.wf1, self.tf1,
+        ]
+    }
+}
+
+/// Additional composite concrete slab flange for [`UptWideFlangeCompositeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptCompositeFlangeSpec {
+    /// Width of composite slab to the right of web centerline (`CFR`).
+    pub cfr: f64,
+    /// Width of composite slab to the left of web centerline (`CFL`).
+    pub cfl: f64,
+    /// Thickness of composite slab (`CFT`).
+    pub cft: f64,
+    /// Modular ratio of concrete in composite slab (`MR`).
+    pub mr: f64,
+}
+
+/// Additional bottom steel flange plate for [`UptWideFlangeCompositeSpec`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptBottomPlateSpec {
+    /// Width of bottom plate to the right of web centerline (`BPR`).
+    pub bpr: f64,
+    /// Width of bottom plate to the left of web centerline (`BPL`).
+    pub bpl: f64,
+    /// Thickness of bottom plate (`BPT`).
+    pub bpt: f64,
+}
+
+/// Properties for a composite wide-flange UPT section (`Property::add_upt_property_wide_flange_composite`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptWideFlangeCompositeSpec {
+    /// Base 12 unequal wide-flange parameters.
+    pub base: UptWideFlangeUnequalSpec,
+    /// Optional 4 composite slab parameters (`CFR, CFL, CFT, MR`).
+    pub composite_flange: Option<UptCompositeFlangeSpec>,
+    /// Optional 3 bottom plate parameters (`BPR, BPL, BPT`).
+    pub bottom_plate: Option<UptBottomPlateSpec>,
+}
+
+impl UptWideFlangeCompositeSpec {
+    /// Packs the 12, 16, or 19 parameters expected by `AddUPTPropertyWIDEFLANGECOMPOSITE`.
+    #[must_use]
+    pub fn to_vec(self) -> Vec<f64> {
+        let mut out = self.base.to_array().to_vec();
+        if let Some(cf) = self.composite_flange {
+            out.extend_from_slice(&[cf.cfr, cf.cfl, cf.cft, cf.mr]);
+        } else if self.bottom_plate.is_some() {
+            out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+        }
+        if let Some(bp) = self.bottom_plate {
+            out.extend_from_slice(&[bp.bpr, bp.bpl, bp.bpt]);
+        }
+        out
+    }
+}
+
+/// Properties for a channel UPT section (`Property::add_upt_property_channel`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptChannelSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Depth of section (`D`).
+    pub depth: f64,
+    /// Web thickness (`Tw`).
+    pub web_thickness: f64,
+    /// Flange width (`Wf`).
+    pub flange_width: f64,
+    /// Flange thickness (`Tf`).
+    pub flange_thickness: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Centroid distance `Cz`.
+    pub cz: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for an angle UPT section (`Property::add_upt_property_angle`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptAngleSpec {
+    /// Depth of angle (`D`).
+    pub depth: f64,
+    /// Width of angle (`Wf`).
+    pub width: f64,
+    /// Flange thickness (`Tf`).
+    pub flange_thickness: f64,
+    /// Radius of gyration about principal axis (`R`).
+    pub gyration_radius: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for a double-angle UPT section (`Property::add_upt_property_double_angle`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptDoubleAngleSpec {
+    /// Depth of angle (`D`).
+    pub depth: f64,
+    /// Width of angle (`Wf`).
+    pub width: f64,
+    /// Flange thickness (`Tf`).
+    pub flange_thickness: f64,
+    /// Spacing between the two angles (`SP`).
+    pub spacing: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Distance from Z axis to top of section (`Cy`).
+    pub dist_z_top: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for a Tee UPT section (`Property::add_upt_property_tee`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptTeeSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Depth of section (`D`).
+    pub depth: f64,
+    /// Top flange width (`Wf`).
+    pub top_flange_width: f64,
+    /// Top flange thickness (`Tf`).
+    pub top_flange_thickness: f64,
+    /// Web thickness (`Tw`).
+    pub web_thickness: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Distance from Z axis to top of section (`Cy`).
+    pub dist_z_top: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for a pipe UPT section (`Property::add_upt_property_pipe`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptPipeSpec {
+    /// Outer diameter (`OD`).
+    pub outer_diameter: f64,
+    /// Inner diameter (`ID`).
+    pub inner_diameter: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for a tube UPT section (`Property::add_upt_property_tube`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptTubeSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Depth of section (`D`).
+    pub depth: f64,
+    /// Outer width (`Wf`).
+    pub width: f64,
+    /// Wall/flange thickness (`Tf`).
+    pub thickness: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Shear area in local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area in local Z (`Az`).
+    pub shear_area_z: f64,
+}
+
+/// Properties for a general UPT section (`Property::add_upt_property_general`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptGeneralSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Depth of section (`D`).
+    pub depth: f64,
+    /// Thickness parallel to depth (`Td`).
+    pub thickness_parallel_depth: f64,
+    /// Width of section (`B`).
+    pub width: f64,
+    /// Thickness parallel to flange (`Tb`).
+    pub thickness_parallel_flange: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Section modulus about local Z (`Sz`).
+    pub section_modulus_z: f64,
+    /// Section modulus about local Y (`Sy`).
+    pub section_modulus_y: f64,
+    /// Shear area parallel to local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area parallel to local Z (`Az`).
+    pub shear_area_z: f64,
+    /// Plastic modulus about local Z (`Pz`).
+    pub plastic_modulus_z: f64,
+    /// Plastic modulus about local Y (`Py`).
+    pub plastic_modulus_y: f64,
+    /// Warping constant (`Hss`).
+    pub warping_constant: f64,
+    /// Depth of web / distance between fillets (`Dee`).
+    pub depth_of_web: f64,
+}
+
+/// Properties for an I-section UPT profile (`Property::add_upt_property_i_section`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptISectionSpec {
+    /// Depth at start node (`Dww`).
+    pub depth_start: f64,
+    /// Thickness of web (`Tww`).
+    pub web_thickness: f64,
+    /// Depth at end node (`Dww1`).
+    pub depth_end: f64,
+    /// Width of top flange (`Bff`).
+    pub top_flange_width: f64,
+    /// Thickness of top flange (`Tff`).
+    pub top_flange_thickness: f64,
+    /// Width of bottom flange (`Bff1`).
+    pub bottom_flange_width: f64,
+    /// Thickness of bottom flange (`Tff1`).
+    pub bottom_flange_thickness: f64,
+    /// Shear area parallel to Y (`Ayf`).
+    pub shear_area_y: f64,
+    /// Shear area parallel to Z (`Azf`).
+    pub shear_area_z: f64,
+    /// Torsional constant (`Xif`).
+    pub torsional_constant: f64,
+}
+
+/// Properties for a prismatic UPT section (`Property::add_upt_property_prismatic`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptPrismaticSpec {
+    /// Cross-sectional area (`Ax`).
+    pub area: f64,
+    /// Torsional constant (`Ix`).
+    pub torsional_constant: f64,
+    /// Moment of inertia about local Y (`Iy`).
+    pub moi_y: f64,
+    /// Moment of inertia about local Z (`Iz`).
+    pub moi_z: f64,
+    /// Shear area parallel to local Y (`Ay`).
+    pub shear_area_y: f64,
+    /// Shear area parallel to local Z (`Az`).
+    pub shear_area_z: f64,
+    /// Depth along local Y (`Yd`).
+    pub depth_y: f64,
+    /// Depth along local Z (`Zd`).
+    pub depth_z: f64,
+}
+
+/// Section type and parameter list returned by `Property::upt_table_section_properties`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptSectionPropertyValues {
+    /// UPT section type code.
+    pub section_type: UptSectionType,
+    /// Up to 24 property parameter values returned by `OpenSTAAD`.
+    pub values: Vec<f64>,
+}
+
+/// Outer and inner boundary point counts for a UPT general profile (`Property::upt_general_profile_points_count`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptProfilePointsCount {
+    /// Number of outer boundary points.
+    pub outer: usize,
+    /// Number of inner boundary points (reserved in `OpenSTAAD`).
+    pub inner: usize,
+}
+
+/// 2D local-section `(Z, Y)` point used in UPT general boundary and stress-location queries.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UptProfilePoint2D {
+    /// Local Z coordinate.
+    pub z: f64,
+    /// Local Y coordinate.
+    pub y: f64,
+}
+
+/// Outcome of creating or updating an isotropic material (`0 = Created`, `1 = Updated`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MaterialWriteOutcome {
+    /// `0` — A new material was created.
+    Created,
+    /// `1` — An existing material with the same name was updated.
+    Updated,
+}
+
+/// Material classification for isotropic materials (`SetTypeToIsotropicMaterial` / `GetTypeForIsotropicMaterial`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum IsotropicMaterialType {
+    /// `0` — Not specified.
+    NotSpecified,
+    /// `1` — Steel.
+    Steel,
+    /// `2` — Concrete.
+    Concrete,
+    /// `3` — Aluminum.
+    Aluminum,
+    /// `4` — Timber.
+    Timber,
+    /// Any other material type code.
+    Other(i32),
+}
+
+impl IsotropicMaterialType {
+    /// Constructs an [`IsotropicMaterialType`] from an `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::NotSpecified,
+            1 => Self::Steel,
+            2 => Self::Concrete,
+            3 => Self::Aluminum,
+            4 => Self::Timber,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Converts to the `OpenSTAAD` integer material type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::NotSpecified => 0,
+            Self::Steel => 1,
+            Self::Concrete => 2,
+            Self::Aluminum => 3,
+            Self::Timber => 4,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Basic material constants returned by `Property::material_property`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MaterialProperty {
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio.
+    pub poisson: f64,
+    /// Weight density.
+    pub density: f64,
+    /// Coefficient of thermal expansion (`alpha`).
+    pub alpha: f64,
+    /// Damping ratio.
+    pub damping_ratio: f64,
+}
+
+/// Extended material properties returned by `Property::material_property_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MaterialPropertyEx {
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio (`POI`).
+    pub poisson: f64,
+    /// Weight density (`DEN`).
+    pub density: f64,
+    /// Coefficient of thermal expansion (`ALP`).
+    pub alpha: f64,
+    /// Damping ratio (`DAMP`).
+    pub damping_ratio: f64,
+    /// Yield stress (`Fy`).
+    pub fy: f64,
+    /// Tensile strength (`Fu`).
+    pub fu: f64,
+    /// Yield strength ratio (`Ry`).
+    pub ry: f64,
+    /// Tensile strength ratio (`Rt`).
+    pub rt: f64,
+    /// Compressive strength (`Fcu`).
+    pub fcu: f64,
+}
+
+/// Isotropic material constants returned by `Property::isotropic_material_properties`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IsotropicMaterial {
+    /// Material name.
+    pub name: String,
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio.
+    pub poisson: f64,
+    /// Shear modulus (`G`).
+    pub shear_modulus: f64,
+    /// Weight density.
+    pub density: f64,
+    /// Coefficient of thermal expansion (`alpha`).
+    pub alpha: f64,
+    /// Damping ratio.
+    pub damping_ratio: f64,
+}
+
+/// Extended isotropic material constants returned by `Property::isotropic_material_properties_ex`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IsotropicMaterialEx {
+    /// Material name.
+    pub name: String,
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio (`POI`).
+    pub poisson: f64,
+    /// Shear modulus (`G`).
+    pub shear_modulus: f64,
+    /// Weight density (`DEN`).
+    pub density: f64,
+    /// Coefficient of thermal expansion (`ALP`).
+    pub alpha: f64,
+    /// Damping ratio (`DAMP`).
+    pub damping_ratio: f64,
+    /// Yield stress (`Fy`).
+    pub fy: f64,
+    /// Tensile strength (`Fu`).
+    pub fu: f64,
+    /// Yield strength ratio (`Ry`).
+    pub ry: f64,
+    /// Tensile strength ratio (`Rt`).
+    pub rt: f64,
+    /// Compressive strength (`Fcu`).
+    pub fcu: f64,
+}
+
+/// Isotropic material constants and assignment flag (`Property::isotropic_material_properties_assigned`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IsotropicMaterialAssigned {
+    /// Material properties.
+    pub material: IsotropicMaterial,
+    /// Whether the material is assigned to at least one entity.
+    pub is_assigned: bool,
+}
+
+/// 2D orthotropic material properties returned by `Property::orthotropic_2d_material_properties`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Orthotropic2DMaterial {
+    /// Moduli of elasticity `[E1, E2]`.
+    pub elasticity: [f64; 2],
+    /// Poisson's ratios `[nu12, nu21]`.
+    pub poisson: [f64; 2],
+    /// Shear moduli `[G12, G23, G31]`.
+    pub shear_modulus: [f64; 3],
+    /// Weight densities.
+    pub density: [f64; 2],
+    /// Coefficients of thermal expansion.
+    pub alpha: [f64; 2],
+    /// Damping ratios.
+    pub damping_ratio: [f64; 2],
+}
+
+/// 3D orthotropic material properties returned by `Property::orthotropic_3d_material_properties`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Orthotropic3DMaterial {
+    /// Moduli of elasticity `[E1, E2, E3]`.
+    pub elasticity: [f64; 3],
+    /// Poisson's ratios.
+    pub poisson: [f64; 3],
+    /// Shear moduli `[G12, G23, G31]`.
+    pub shear_modulus: [f64; 3],
+    /// Weight densities.
+    pub density: [f64; 3],
+    /// Coefficients of thermal expansion.
+    pub alpha: [f64; 3],
+    /// Damping ratios.
+    pub damping_ratio: [f64; 3],
+}
+
+/// Input constants for creating/updating an isotropic material (`Property::create_isotropic_material_properties`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IsotropicMaterialSpec {
+    /// Modulus of elasticity (`E`).
+    pub elasticity: f64,
+    /// Poisson's ratio.
+    pub poisson: f64,
+    /// Shear modulus (`G`).
+    pub shear_modulus: f64,
+    /// Weight density.
+    pub density: f64,
+    /// Coefficient of thermal expansion (`alpha`).
+    pub alpha: f64,
+    /// Damping ratio.
+    pub damping_ratio: f64,
+}
+
+/// Extended input specification for `Property::create_isotropic_material_properties_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct IsotropicMaterialExSpec {
+    /// Base isotropic constants.
+    pub base: IsotropicMaterialSpec,
+    /// Yield stress (`Fy`).
+    pub fy: f64,
+    /// Tensile strength (`Fu`).
+    pub fu: f64,
+    /// Yield strength ratio (`Ry`).
+    pub ry: f64,
+    /// Tensile strength ratio (`Rt`).
+    pub rt: f64,
+    /// Compressive strength (`Fcu`).
+    pub fcu: f64,
+}
+
+/// Input specification for `Property::create_isotropic_material_steel`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SteelMaterialSpec {
+    /// Base isotropic constants.
+    pub base: IsotropicMaterialSpec,
+    /// Tensile strength (`Fu`).
+    pub fu: f64,
+    /// Yield stress (`Fy`).
+    pub fy: f64,
+    /// Tensile strength ratio (`Rt`).
+    pub rt: f64,
+    /// Yield strength ratio (`Ry`).
+    pub ry: f64,
+    /// Whether the material is for physical members.
+    pub is_physical: bool,
+}
+
+/// Input specification for `Property::create_isotropic_material_concrete`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ConcreteMaterialSpec {
+    /// Base isotropic constants.
+    pub base: IsotropicMaterialSpec,
+    /// Compressive strength (`Fcu`).
+    pub fcu: f64,
+    /// Whether the material is for physical members.
+    pub is_physical: bool,
+}
+
+/// Input specification for `Property::create_isotropic_material_aluminum` and `create_isotropic_material_timber`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PhysicalMaterialSpec {
+    /// Base isotropic constants.
+    pub base: IsotropicMaterialSpec,
+    /// Whether the material is for physical members.
+    pub is_physical: bool,
+}
+
+/// Member specification category returned by `Property::member_spec_code`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum MemberSpecCode {
+    /// `0` — Truss member.
+    Truss,
+    /// `1` — Tension-only member.
+    TensionOnly,
+    /// `2` — Compression-only member.
+    CompressionOnly,
+    /// `3` — Cable-only member.
+    CableOnly,
+    /// `4` — Joist member.
+    Joist,
+    /// `-1` — No spec or other specification type.
+    Other(i32),
+}
+
+impl MemberSpecCode {
+    /// Constructs a [`MemberSpecCode`] from an `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::Truss,
+            1 => Self::TensionOnly,
+            2 => Self::CompressionOnly,
+            3 => Self::CableOnly,
+            4 => Self::Joist,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Converts to the raw `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Truss => 0,
+            Self::TensionOnly => 1,
+            Self::CompressionOnly => 2,
+            Self::CableOnly => 3,
+            Self::Joist => 4,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Member release flags and spring constants returned by `Property::member_release_spec`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberReleaseSpec {
+    /// Release condition per DOF `[FX, FY, FZ, MX, MY, MZ]` (`0` = fixed, `1` = released, `<0` = spring/partial).
+    pub releases: [i32; 6],
+    /// Spring constants `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
+    pub spring_constants: [f64; 6],
+}
+
+/// Extended member release details returned by `Property::member_release_spec_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberReleaseSpecEx {
+    /// Release flags `[FX, FY, FZ, MX, MY, MZ]` (`0` = none, `1` = release, `-1` = spring, `-2` = MPX/MPY/MPZ, `-3` = MP only).
+    pub releases: [i32; 6],
+    /// Spring constants `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
+    pub spring_constants: [f64; 6],
+    /// Uniform partial moment factor (`MP`).
+    pub partial_moment_factor: f64,
+    /// Per-axis rotational partial moment factors `[MPX, MPY, MPZ]`.
+    pub rotational_factors: [f64; 3],
+}
+
+/// Cable specification parameter kind (`CreateMemberCableSpec` / `CreateMemberCableSpecEx` / `RemoveMemberCableSpecFromBeam`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum CableSpecKind {
+    /// `0` — Initial tension.
+    InitialTension,
+    /// `1` — Unstressed length.
+    UnstressedLength,
+}
+
+impl CableSpecKind {
+    /// Converts to the `OpenSTAAD` integer code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::InitialTension => 0,
+            Self::UnstressedLength => 1,
+        }
+    }
+}
+
+/// Initial tension end selector passed to `Property::create_member_cable_spec_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum CableTensionEnd {
+    /// `0` — Neither start nor end node considered.
+    None,
+    /// `1` — Cable start node considered.
+    StartNode,
+    /// `2` — Cable end node considered.
+    EndNode,
+}
+
+impl CableTensionEnd {
+    /// Converts to the `OpenSTAAD` integer code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::StartNode => 1,
+            Self::EndNode => 2,
+        }
+    }
+}
+
+/// Rigid DOF constraint mode for `Property::add_control_dependent_relation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ControlDependentRigidType {
+    /// `0` — All 6 DOFs rigid.
+    All,
+    /// `1` — XY plane rigid.
+    Xy,
+    /// `2` — YZ plane rigid.
+    Yz,
+    /// `3` — ZX plane rigid.
+    Zx,
+    /// `-1` — Explicit per-DOF rigidity (`FX, FY, FZ, MX, MY, MZ`).
+    Custom {
+        /// Rigid in global X translation.
+        fx: bool,
+        /// Rigid in global Y translation.
+        fy: bool,
+        /// Rigid in global Z translation.
+        fz: bool,
+        /// Rigid in global X rotation.
+        mx: bool,
+        /// Rigid in global Y rotation.
+        my: bool,
+        /// Rigid in global Z rotation.
+        mz: bool,
+    },
+}
+
+impl ControlDependentRigidType {
+    /// Returns `(rigid_type, fx, fy, fz, mx, my, mz)` codes for `AddControlDependentRelation`.
+    #[must_use]
+    pub const fn as_codes(self) -> (i32, [i32; 6]) {
+        match self {
+            Self::All => (0, [1, 1, 1, 1, 1, 1]),
+            Self::Xy => (1, [0, 0, 0, 0, 0, 0]),
+            Self::Yz => (2, [0, 0, 0, 0, 0, 0]),
+            Self::Zx => (3, [0, 0, 0, 0, 0, 0]),
+            Self::Custom {
+                fx,
+                fy,
+                fz,
+                mx,
+                my,
+                mz,
+            } => (
+                -1,
+                [
+                    fx as i32, fy as i32, fz as i32, mx as i32, my as i32, mz as i32,
+                ],
+            ),
+        }
+    }
+}
+
+/// Plate element offset direction returned by `Property::element_offset_spec`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum ElementOffsetDirection {
+    /// `0` — Local coordinates.
+    Local,
+    /// `1` — Global coordinates.
+    Global,
+    /// `2` — Local Z-offset.
+    LocalZ,
+    /// Any other offset direction code.
+    Other(i32),
+}
+
+impl ElementOffsetDirection {
+    /// Constructs an [`ElementOffsetDirection`] from an `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::Local,
+            1 => Self::Global,
+            2 => Self::LocalZ,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Converts to the raw `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Local => 0,
+            Self::Global => 1,
+            Self::LocalZ => 2,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Plate element offset specification returned by `Property::element_offset_spec`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElementOffsetSpec {
+    /// Offset coordinate direction (`Local`, `Global`, or `LocalZ`).
+    pub direction: ElementOffsetDirection,
+    /// Offset vector `(x, y, z)`.
+    pub offset: Point3,
+}
+
+/// Fire-proofing method code (`1 = Block (BFP)`, `2 = Contour (CFP)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum FireProofingType {
+    /// `1` — Block fire-proofing (`BFP`).
+    Block,
+    /// `2` — Contour fire-proofing (`CFP`).
+    Contour,
+    /// Any other fire-proofing type code.
+    Other(i32),
+}
+
+impl FireProofingType {
+    /// Constructs a [`FireProofingType`] from an `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            1 => Self::Block,
+            2 => Self::Contour,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Converts to the `OpenSTAAD` integer code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Block => 1,
+            Self::Contour => 2,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Fire-proofing properties for a beam (`Property::fire_proof_data_for_beam`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FireProofingData {
+    /// Fire-proofing type (`Block` or `Contour`).
+    pub fire_proof_type: FireProofingType,
+    /// Fire-proofing thickness.
+    pub thickness: f64,
+    /// Fire-proofing material density.
+    pub density: f64,
+}
+
+/// Fire-proofing specification details and assigned beam count (`Property::fire_proofing_spec_details`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FireProofingSpecDetails {
+    /// Fire-proofing type, thickness, and density.
+    pub data: FireProofingData,
+    /// Number of beams assigned to this specification.
+    pub assigned_beam_count: usize,
+}
+
+/// Member/plate custom attribute name-value pair (`GetAssignedAttributeByIndex` / `GetMemberAttributeList`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MemberAttribute {
+    /// Attribute name.
+    pub name: String,
+    /// Attribute string value.
+    pub value: String,
 }
