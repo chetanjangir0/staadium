@@ -223,3 +223,21 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
    - `GetIsotropicMaterialProperties` uses a 1-based material index (returning `""` at `0` and `"STEEL"` at `1`), whereas `GetIsotropicMaterialPropertiesEx` and `GetIsotropicMaterialPropertiesAssigned` are 0-based (contradicting the `osproperty.py` docstring).
    - `GetMaterialPropertyCount` and `GetMemberCountByAttributeIndex` / `GetMemberListByAttributeIndex` are `STAAD.Pro 26` APIs (`DISP_E_UNKNOWNNAME` `0x80020006` on `STAAD.Pro 25`), and `GetElementOffSetSpec` crashes `Bentley.Staad.exe` (`0x800706be`) in `STAAD.Pro 25` when querying a populated plate corner offset (`GetElementLocalOffset` / `GetElementGlobalOffSet` succeed cleanly).
 
+---
+
+# Additional `ossupport.py` Bugs & Quirks Observed While Porting (`26.0.1.14`)
+
+1. **Inconsistent `printFlag` decoding in `GetPlateMatDetail` vs `GetElasticMatDetail`:**
+   `GetPlateMatDetail` documents its 5th field as `bool` (*"true for checked and false for unchecked"*) matching `GetElasticMatDetail`, yet returns the raw `int` (`printFlag_ref[0]`) instead of `bool(...)`. Staadium decodes `print_influence: bool` consistently in both `ElasticMatDetail` and `PlateMatDetail`.
+2. **Silent empty lists & bare COM arrays in `GetPlateMatAssignmentList` / `GetElasticFootingAssignmentList`:**
+   When `count > 0` and the COM getter returns `0` / `False`, both wrappers silently return `[]` instead of reporting an error (unlike `GetElasticMatAssignmentList`), and return bare `comtypes` arrays instead of `list(...)`. Staadium short-circuits `count == 0` to `Ok(Vec::new())` and checks COM return status on non-empty queries.
+3. **Unchecked `<= 0` / `< 0` returns on `SupportId` constructors & scalar out-param wrapping:**
+   - `CreateElasticMat` only checks `result == 0` (ignoring `< 0`) and raises `"Failed to create inclined support"`; `CreateCompressionOnlySpring`, `CreateTensionOnlySpring`, `CreateSupportPinned`, and `GetPlateMatSupportId` omit `== 0` guards. Staadium rejects `<= 0` uniformly across all `SupportId` constructors.
+   - `GetPlateMatDetail` and `GetElasticFootingDetail` allocate 1-element `SAFEARRAY`s (`make_safe_array_int(1)` / `make_safe_array_double(1)`) inside `make_variant_vt_ref` for scalar `[out]` parameters; Staadium uses `InvokeArg::OutScalar`.
+4. **Signature, string-return, and docstring quirks (`ossupport.py`):**
+   - `GetCountOfPlateMat` annotates `self: int` in its Python method signature; `GetPlateMatDetail` and `GetElasticFootingDetail` examples execute `print(details)` with an undefined variable.
+   - `GetSupportName` and `GetSupportUniqueID` raise `OsErrorBase(-1)` on `""`, while `GetSupportInformationEx` raises `-1` on `bool(retval) == False` (which also occurs on unsupported nodes). Staadium returns `Result<Option<String>>` (`None` on empty) and `Result<Option<SupportInfoEx>>` (`None` on `false`/`0` or `SupportType::None`), consistent with `Support::support_information`.
+5. **Live-verified `STAAD.Pro 25` `OSSupport` COM notes:**
+   - `CreateCompressionOnlySpring`, `CreateTensionOnlySpring`, and `SetSupportSpringBehavior` are `STAAD.Pro 26` APIs (not present on `STAAD.Pro 25.00.00.539`, where `IDispatch::GetIDsOfNames` returns `DISP_E_UNKNOWNNAME` `0x80020006`).
+   - All remaining 35 `OSSupport` methods were verified live against `STAAD.Pro 25.00.00.539`.
+

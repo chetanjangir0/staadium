@@ -704,6 +704,10 @@ pub enum SupportType {
     GeneratedFixed,
     /// `13` — Generated fixed support with releases.
     GeneratedFixedWithReleases,
+    /// `14` — Compression-only spring support.
+    CompressionOnlySpring,
+    /// `15` — Tension-only spring support.
+    TensionOnlySpring,
     /// Any unrecognized support type code.
     Unknown(i32),
 }
@@ -727,6 +731,8 @@ impl SupportType {
             11 => Self::GeneratedPinned,
             12 => Self::GeneratedFixed,
             13 => Self::GeneratedFixedWithReleases,
+            14 => Self::CompressionOnlySpring,
+            15 => Self::TensionOnlySpring,
             other => Self::Unknown(other),
         }
     }
@@ -742,6 +748,273 @@ pub struct SupportInfo {
     pub releases: [i32; 6],
     /// 6-DOF spring stiffness values `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
     pub springs: [f64; 6],
+}
+
+/// Extended nodal support details returned by `Support::support_information_ex`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SupportInfoEx {
+    /// Support definition reference ID.
+    pub support_id: SupportId,
+    /// Support classification.
+    pub kind: SupportType,
+    /// 6-DOF release flags `[FX, FY, FZ, MX, MY, MZ]` (`1` = release, `0` = fixed, `-1` = spring).
+    pub releases: [i32; 6],
+    /// 6-DOF spring stiffness values `[KFX, KFY, KFZ, KMX, KMY, KMZ]`.
+    pub springs: [f64; 6],
+}
+
+/// Inclined support classification passed to `Support::create_inclined_support`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum InclinedSupportType {
+    /// `1` — Inclined pinned support.
+    Pinned,
+    /// `2` — Inclined fixed support.
+    Fixed,
+    /// `3` — Inclined fixed-but support.
+    FixedBut,
+    /// `4` — Inclined enforced support.
+    Enforced,
+    /// `5` — Inclined enforced-but support.
+    EnforcedBut,
+}
+
+impl InclinedSupportType {
+    /// Converts to the `OpenSTAAD` integer inclined support type code (`1..=5`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Pinned => 1,
+            Self::Fixed => 2,
+            Self::FixedBut => 3,
+            Self::Enforced => 4,
+            Self::EnforcedBut => 5,
+        }
+    }
+}
+
+/// Reference point specification for `Support::create_inclined_support`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum InclinedReference {
+    /// `0` — Global offsets `(dx, dy, dz)` from the supported joint to the reference point.
+    RelativeOffset(Point3),
+    /// `1` — Global coordinates `(x, y, z)` of the reference point.
+    GlobalPoint(Point3),
+    /// `2` — Existing joint whose global coordinates define the reference point.
+    Node(NodeId),
+}
+
+impl InclinedReference {
+    /// Converts to `(ref_type, ref_node, [x, y, z])` for `CreateInclinedSupport`.
+    #[must_use]
+    pub const fn to_com_parts(self) -> (i32, i32, [f64; 3]) {
+        match self {
+            Self::RelativeOffset(pt) => (0, 0, [pt.x, pt.y, pt.z]),
+            Self::GlobalPoint(pt) => (1, 0, [pt.x, pt.y, pt.z]),
+            Self::Node(node) => (2, node.0, [0.0, 0.0, 0.0]),
+        }
+    }
+}
+
+/// Resistance direction for elastic mat, plate mat, and elastic footing supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SupportDirection {
+    /// `0` — X direction.
+    X,
+    /// `1` — Y direction.
+    Y,
+    /// `2` — Z direction.
+    Z,
+    /// `3` — X-only direction.
+    XOnly,
+    /// `4` — Y-only direction.
+    YOnly,
+    /// `5` — Z-only direction.
+    ZOnly,
+    /// `6` — All directions (plate mat).
+    All,
+    /// Any unrecognized direction code.
+    Unknown(i32),
+}
+
+impl SupportDirection {
+    /// Maps a raw `OpenSTAAD` support direction code to [`SupportDirection`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::X,
+            1 => Self::Y,
+            2 => Self::Z,
+            3 => Self::XOnly,
+            4 => Self::YOnly,
+            5 => Self::ZOnly,
+            6 => Self::All,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// Converts to the raw `OpenSTAAD` integer direction code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+            Self::Z => 2,
+            Self::XOnly => 3,
+            Self::YOnly => 4,
+            Self::ZOnly => 5,
+            Self::All => 6,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Nonlinear spring behavior option for elastic mat and plate mat supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum MatSpringType {
+    /// `0` — Linear / none.
+    None,
+    /// `1` — Compression-only spring.
+    CompressionOnly,
+    /// `2` — Multi-linear spring.
+    MultiLinear,
+    /// Any unrecognized spring type code.
+    Unknown(i32),
+}
+
+impl MatSpringType {
+    /// Maps a raw `OpenSTAAD` mat spring type code to [`MatSpringType`].
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::None,
+            1 => Self::CompressionOnly,
+            2 => Self::MultiLinear,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// Converts to the raw `OpenSTAAD` integer mat spring type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::CompressionOnly => 1,
+            Self::MultiLinear => 2,
+            Self::Unknown(code) => code,
+        }
+    }
+}
+
+/// Subgrade modulus specification for `Support::create_plate_mat`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PlateMatSubgrades {
+    /// Uniform subgrade modulus scalar.
+    Uniform(f64),
+    /// Directional subgrade moduli `[subgrade1, subgrade2, subgrade3]`.
+    Directional([f64; 3]),
+}
+
+/// Details for an elastic mat support returned by `Support::elastic_mat_detail`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElasticMatDetail {
+    /// Soil resistance direction.
+    pub direction: SupportDirection,
+    /// Subgrade modulus.
+    pub subgrade: f64,
+    /// Whether influence area printing is enabled.
+    pub print_influence: bool,
+    /// Nonlinear spring behavior type.
+    pub spring_type: MatSpringType,
+    /// Number of nodes assigned to this elastic mat.
+    pub node_count: usize,
+}
+
+/// Details for a plate mat support returned by `Support::plate_mat_detail`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PlateMatDetail {
+    /// Soil resistance direction.
+    pub direction: SupportDirection,
+    /// Directional subgrade moduli `[subgrade1, subgrade2, subgrade3]`.
+    pub subgrades: [f64; 3],
+    /// Whether influence area printing is enabled.
+    pub print_influence: bool,
+    /// Nonlinear spring behavior type.
+    pub spring_type: MatSpringType,
+    /// Number of plates assigned to this plate mat.
+    pub plate_count: usize,
+}
+
+/// Details for an elastic footing support returned by `Support::elastic_footing_detail`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ElasticFootingDetail {
+    /// Footing length.
+    pub length: f64,
+    /// Footing width.
+    pub width: f64,
+    /// Resistance direction.
+    pub direction: SupportDirection,
+    /// Soil subgrade modulus.
+    pub subgrade: f64,
+    /// Number of nodes assigned to this elastic footing.
+    pub node_count: usize,
+}
+
+/// Translational spring direction flags `(fx, fy, fz)` for compression/tension-only springs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SpringAxes {
+    /// Enable translational spring along global X (`KFX`).
+    pub fx: bool,
+    /// Enable translational spring along global Y (`KFY`).
+    pub fy: bool,
+    /// Enable translational spring along global Z (`KFZ`).
+    pub fz: bool,
+}
+
+impl SpringAxes {
+    /// Creates a [`SpringAxes`] mask for `(fx, fy, fz)`.
+    #[must_use]
+    pub const fn new(fx: bool, fy: bool, fz: bool) -> Self {
+        Self { fx, fy, fz }
+    }
+
+    /// Converts to `[kfx, kfy, kfz]` integer flags (`0` or `1`).
+    #[must_use]
+    pub const fn as_flags(self) -> [i32; 3] {
+        [self.fx as i32, self.fy as i32, self.fz as i32]
+    }
+}
+
+/// Unilateral spring behavior mode for `Support::set_support_spring_behavior`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SpringBehavior {
+    /// `0` — Compression-only spring behavior.
+    CompressionOnly,
+    /// `1` — Tension-only spring behavior.
+    TensionOnly,
+}
+
+impl SpringBehavior {
+    /// Converts to the `OpenSTAAD` integer spring behavior code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::CompressionOnly => 0,
+            Self::TensionOnly => 1,
+        }
+    }
 }
 
 /// Strongly typed plate finite-element identifier in a STAAD model.
