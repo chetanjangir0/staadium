@@ -7,7 +7,7 @@ use crate::helpers::{check_optional_status, check_truthy_status};
 use crate::transport::{ComObject, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
     BeamId, BeamSectionProperties, BeamSectionPropertiesDetailed, PlateId, ProfileSpecType,
-    PropertyId, SectionCountry,
+    PropertyId, SectionCountry, SolidId,
 };
 
 /// Wrapper around `OpenSTAAD`'s `Property` COM sub-object (`staad.Property`).
@@ -218,15 +218,18 @@ impl Property {
         plates: &[PlateId],
         property: impl Into<PropertyId>,
     ) -> Result<()> {
+        if plates.is_empty() {
+            return Ok(());
+        }
         let raw_plates: Vec<i32> = plates.iter().map(|p| p.get()).collect();
         let res = self.inner.invoke(
             "AssignPlateThickness",
             &[
-                InvokeArg::In(ComValue::I32Array(raw_plates)),
+                InvokeArg::InByRef(ComValue::I32Array(raw_plates)),
                 InvokeArg::In(ComValue::I32(property.into().get())),
             ],
         )?;
-        check_truthy_status(&res.return_value)
+        check_optional_status(&res.return_value)
     }
 
     /// Assigns `material_name` (e.g. `"STEEL"`, `"CONCRETE"`) to `beams`.
@@ -238,6 +241,40 @@ impl Property {
             &[
                 InvokeArg::In(ComValue::String(material_name.to_string())),
                 InvokeArg::In(ComValue::I32Array(raw_beams)),
+            ],
+        )?;
+        check_truthy_status(&res.return_value)
+    }
+
+    /// Assigns `material_name` (e.g. `"CONCRETE"`, `"STEEL"`) to `plates`.
+    #[doc(alias = "AssignMaterialToPlate")]
+    pub fn assign_material_to_plates(&self, material_name: &str, plates: &[PlateId]) -> Result<()> {
+        if plates.is_empty() {
+            return Ok(());
+        }
+        let raw_plates: Vec<i32> = plates.iter().map(|p| p.get()).collect();
+        let res = self.inner.invoke(
+            "AssignMaterialToPlate",
+            &[
+                InvokeArg::In(ComValue::String(material_name.to_string())),
+                InvokeArg::InByRef(ComValue::I32Array(raw_plates)),
+            ],
+        )?;
+        check_optional_status(&res.return_value)
+    }
+
+    /// Assigns `material_name` (e.g. `"CONCRETE"`, `"STEEL"`) to `solids`.
+    #[doc(alias = "AssignMaterialToSolid")]
+    pub fn assign_material_to_solids(&self, material_name: &str, solids: &[SolidId]) -> Result<()> {
+        if solids.is_empty() {
+            return Ok(());
+        }
+        let raw_solids: Vec<i32> = solids.iter().map(|s| s.get()).collect();
+        let res = self.inner.invoke(
+            "AssignMaterialToSolid",
+            &[
+                InvokeArg::In(ComValue::String(material_name.to_string())),
+                InvokeArg::InByRef(ComValue::I32Array(raw_solids)),
             ],
         )?;
         check_truthy_status(&res.return_value)
@@ -353,17 +390,37 @@ mod tests {
                 out_values: vec![],
             }),
         )?;
+        prop_mock.set_handler("AssignPlateThickness", |args| {
+            assert!(matches!(
+                args,
+                [
+                    InvokeArg::InByRef(ComValue::I32Array(plates)),
+                    InvokeArg::In(ComValue::I32(2)),
+                ] if *plates == [10]
+            ));
+            Ok(InvokeResult {
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            })
+        })?;
         prop_mock.push_response(
-            "AssignPlateThickness",
+            "AssignMaterialToMember",
             Ok(InvokeResult {
                 return_value: ComValue::Bool(true),
                 out_values: vec![],
             }),
         )?;
         prop_mock.push_response(
-            "AssignMaterialToMember",
+            "AssignMaterialToPlate",
             Ok(InvokeResult {
-                return_value: ComValue::Bool(true),
+                return_value: ComValue::I32(0),
+                out_values: vec![],
+            }),
+        )?;
+        prop_mock.push_response(
+            "AssignMaterialToSolid",
+            Ok(InvokeResult {
+                return_value: ComValue::I32(1),
                 out_values: vec![],
             }),
         )?;
@@ -385,6 +442,8 @@ mod tests {
         assert_eq!(plate_prop, PropertyId(2));
         prop.assign_plate_thickness(&[PlateId(10)], plate_prop)?;
         prop.assign_material_to_members("STEEL", &[BeamId(1), BeamId(2)])?;
+        prop.assign_material_to_plates("CONCRETE", &[PlateId(10)])?;
+        prop.assign_material_to_solids("CONCRETE", &[SolidId(20)])?;
         Ok(())
     }
 }
