@@ -10,13 +10,13 @@ Idiomatic, memory-safe Rust port of Bentley Systems' [`openstaadpy`](https://git
 
 ## Quick Start
 
-Add `staadium` as a path or git dependency in your project's `Cargo.toml`:
+Add `staadium` to your project's `Cargo.toml`:
 
 ```toml
 [dependencies]
-staadium = { path = "/path/to/staadium/crates/staadium" }
+staadium = "0.1"
 # Optional: enable `serde` derives on domain structs or `mock` for unit tests:
-# staadium = { path = "...", features = ["serde", "mock"] }
+# staadium = { version = "0.1", features = ["serde", "mock"] }
 ```
 
 Connect to an open `STAAD.Pro` session on Windows and inspect geometry, loads, properties, supports, and analysis results:
@@ -89,3 +89,7 @@ Run a read-only live smoke test from WSL against a running Windows `STAAD.Pro` s
 - **Tracked upstream snapshot:** [`BentleySystems/openstaadpy`](https://github.com/BentleySystems/openstaadpy) `main` / tag `26.0.1.14` (`233a74351e4903c0e0fc01bd1ef6ad11b584b87a`, committed `2026-09-29`).
 - **Module & method parity:** Tracked in [UPSTREAM_PARITY.md](UPSTREAM_PARITY.md) along with instructions for diffing future upstream releases.
 - **Confirmed upstream bugs:** Logged in [UPSTREAM_BUGS.md](UPSTREAM_BUGS.md) and fixed in Staadium (e.g. `GetEnvelopeIDs` and `GetLoadListfromLoadEnvelope` returning the filled `SAFEARRAY`s instead of the status integer).
+
+## License
+
+Licensed under the [MIT License](LICENSE).
