@@ -12,6 +12,7 @@ use crate::load::Load;
 use crate::output::Output;
 use crate::property::Property;
 use crate::support::Support;
+use crate::table::Table;
 use crate::transport::{ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, ScalarOutKind};
 use crate::types::{
     AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, ForceUnit, FullJobInfo, LengthUnit,
@@ -128,6 +129,13 @@ impl Staadium {
     pub fn command(&self) -> Result<Command> {
         let obj = self.root.get_property("Command")?.into_object("Command")?;
         Ok(Command::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `Table` sub-object wrapper (`staad.Table`).
+    #[doc(alias = "Table")]
+    pub fn table(&self) -> Result<Table> {
+        let obj = self.root.get_property("Table")?.into_object("Table")?;
+        Ok(Table::new(obj))
     }
 
     /// Returns the active input force unit for the open model.

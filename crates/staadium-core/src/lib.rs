@@ -15,6 +15,7 @@ pub mod mock;
 pub mod output;
 pub mod property;
 pub mod support;
+pub mod table;
 pub mod transport;
 pub mod types;
 
@@ -27,6 +28,7 @@ pub use load::Load;
 pub use output::Output;
 pub use property::Property;
 pub use support::Support;
+pub use table::Table;
 pub use transport::{
     ArrayOutKind, ComObject, ComTransport, ComValue, InvokeArg, InvokeResult, ScalarOutKind,
 };
@@ -65,17 +67,18 @@ pub use types::{
     PlateCenterMoments, PlateCenterStressesAndMoments, PlateId, PlateIncidence, PlateMatDetail,
     PlateMatSubgrades, PlateNormalPrincipalStresses, PlatePointStresses,
     PlatePrincipalStressesAndAngles, PlateVonMisesStresses, Point3, PrintOption,
-    PrismaticGeneralSpec, ProfileSpecType, PropertyId, ResponseSpectrumCode,
-    ResponseSpectrumLoadData, ResponseSpectrumSpec, SectionCentroid, SectionCountry,
+    PrismaticGeneralSpec, ProfileSpecType, PropertyId, ReportId, ResponseSpectrumCode,
+    ResponseSpectrumLoadData, ResponseSpectrumSpec, RgbColor, SectionCentroid, SectionCountry,
     SectionDisplacementExtrema, SectionPropertyValuesEx, SeismicCode, SeismicMemberWeightCode,
     SeismicMemberWeightKind, SeismicMemberWeightSpec, ShearDirection, ShortJobInfo, SolidId,
     SolidIncidence, SolidNormalStresses, SolidPrincipalStresses, SolidShapeType,
     SolidShearStresses, SpringAxes, SpringBehavior, StaticCheckResult, SteelMaterialSpec,
     SupportDirection, SupportId, SupportInfo, SupportInfoEx, SupportReactions, SupportType,
-    SurfaceDensityLine, TaperedISpec, TaperedTubeType, TimeHistoryDof, TimeHistoryMinMax,
-    TimeHistoryResponseType, TimeHistoryStepInfo, TranslationalRepeatOptions, UptAngleSpec,
-    UptBottomPlateSpec, UptChannelSpec, UptCompositeFlangeSpec, UptDoubleAngleSpec, UptGeneralSpec,
-    UptISectionSpec, UptPipeSpec, UptPrismaticSpec, UptProfilePoint2D, UptProfilePointsCount,
+    SurfaceDensityLine, TableHorizontalAlignment, TableId, TableVerticalAlignment, TaperedISpec,
+    TaperedTubeType, TimeHistoryDof, TimeHistoryMinMax, TimeHistoryResponseType,
+    TimeHistoryStepInfo, TranslationalRepeatOptions, UptAngleSpec, UptBottomPlateSpec,
+    UptChannelSpec, UptCompositeFlangeSpec, UptDoubleAngleSpec, UptGeneralSpec, UptISectionSpec,
+    UptPipeSpec, UptPrismaticSpec, UptProfilePoint2D, UptProfilePointsCount,
     UptSectionPropertyValues, UptSectionType, UptTableId, UptTableType, UptTeeSpec, UptTubeSpec,
     UptWideFlangeCompositeSpec, UptWideFlangeSpec, UptWideFlangeUnequalSpec, WallAreaDirection,
     WindDirection, WindExposureCategory, WindIntensityPoint, WindLoadSpec, WindWallType,

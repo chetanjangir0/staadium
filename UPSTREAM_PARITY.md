@@ -49,7 +49,7 @@ This file tracks the exact upstream snapshot of Bentley Systems' [`openstaadpy`]
 
 | Upstream Module & Class | Staadium File | Status | Ported / Total | Notes |
 |---|---|---|---|---|
-| `openstaadroot.py` (`OSRoot`) | [client.rs](crates/staadium-core/src/client.rs) | Methods Complete | 33 / 33 | Plus 7 / 9 sub-object accessors (`Geometry`, `Load`, `Design`, `Output`, `Property`, `Support`, `Command`) and `connect*` / `open_file*` / `launch_new*` |
+| `openstaadroot.py` (`OSRoot`) | [client.rs](crates/staadium-core/src/client.rs) | Methods Complete | 33 / 33 | Plus 8 / 9 sub-object accessors (`Geometry`, `Load`, `Design`, `Output`, `Property`, `Support`, `Command`, `Table`) and `connect*` / `open_file*` / `launch_new*` |
 | `oscommand.py` (`OSCommand`) | [command.rs](crates/staadium-core/src/command.rs) | Complete | 17 / 17 | Analysis, steel design, diaphragm, soft story, irregularities, delete commands |
 | `osdesign.py` (`OSDesign`) | [design.rs](crates/staadium-core/src/design.rs) | Complete | 6 / 6 | Design briefs, commands, groups, `StaadPro.MembSteelDgnParams` |
 | `osgeometry.py` (`OSGeometry`) | [geometry.rs](crates/staadium-core/src/geometry.rs) | Complete | 145 / 145 | Nodes, beams, plates, solids, batch creation, selection, topology edits, repeat, panels, groups CRUD, PID/flags, CIS2, physical members, floors, parametric surfaces, unique IDs |
@@ -57,17 +57,17 @@ This file tracks the exact upstream snapshot of Bentley Systems' [`openstaadpy`]
 | `osoutput.py` (`OSOutput`) | [output/](crates/staadium-core/src/output/mod.rs) | Complete | 72 / 72 | Output units, nodal/NL displacements, reactions, static check, mat/base pressures, member & p-member forces/stresses/extrema, plate/solid stresses & cut-lines, modal/buckling/time-history, steel design |
 | `osproperty.py` (`OSProperty`) | [property/](crates/staadium-core/src/property/mod.rs) | Complete | 202 / 202 | Standard/table/prismatic/tapered/UPT sections, materials, member specs/releases/offsets, fireproofing, plate/surface thickness & element specs, member attributes, profile DB |
 | `ossupport.py` (`OSSupport`) | [support.rs](crates/staadium-core/src/support.rs) | Complete | 38 / 38 | Fixed/pinned/fixed-but/inclined/mat/footing/spring supports, metadata, unique IDs, assignments, removals |
-| `ostable.py` (`OSTable`) | — | Not Started | 0 / 24 | Report/table creation, cell editing, formatting |
+| `ostable.py` (`OSTable`) | [table.rs](crates/staadium-core/src/table.rs) | Complete | 24 / 24 | Report/table creation, resizing, saving, cell values, headers, formatting |
 | `osview.py` (`OSView`) | — | Not Started | 0 / 68 | Viewport camera, visibility, view selection, image export |
-| **Total** | | | **667 / 759** | Public COM wrapper methods across the 10 `os_analytical` classes |
+| **Total** | | | **691 / 759** | Public COM wrapper methods across the 10 `os_analytical` classes |
 
 ## Ported Method Mapping by Module
 
 All ported Rust methods carry `#[doc(alias = "<OpenSTAADName>")]` so Rustdoc and code searches resolve directly to the upstream COM method.
 
-### `OSRoot` (`openstaadroot.py` -> `crates/staadium-core/src/client.rs`, 33 / 33 methods + 7 / 9 sub-objects)
+### `OSRoot` (`openstaadroot.py` -> `crates/staadium-core/src/client.rs`, 33 / 33 methods + 8 / 9 sub-objects)
 
-- **Sub-objects wired:** `Geometry` -> `geometry`, `Load` -> `load`, `Design` -> `design`, `Output` -> `output`, `Property` -> `property`, `Support` -> `support`, `Command` -> `command` (`Table` and `View` pending).
+- **Sub-objects wired:** `Geometry` -> `geometry`, `Load` -> `load`, `Design` -> `design`, `Output` -> `output`, `Property` -> `property`, `Support` -> `support`, `Command` -> `command`, `Table` -> `table` (`View` pending).
 - **Ported methods (33 / 33):** `Quit` -> `quit`, `OpenSTAADFile` -> `open_staad_file`, `NewSTAADFile` -> `new_staad_file`, `CloseSTAADFile` -> `close_staad_file`, `GetAnalysisStatus` -> `analysis_status`, `GetApplicationVersion` -> `application_version`, `GetBaseUnit` -> `base_unit`, `GetInputUnitForForce` -> `input_unit_for_force`, `GetInputUnitForLength` -> `input_unit_for_length`, `GetSTAADFile` -> `staad_file`, `GetSTAADFileFolder` -> `staad_file_folder`, `SetInputUnitForForce` -> `set_input_unit_for_force`, `SetInputUnitForLength` -> `set_input_unit_for_length`, `SetInputUnits` -> `set_input_units`, `ShowApplication` -> `show_application`, `GetProcessHandle` -> `process_handle`, `GetProcessId` -> `process_id`, `Analyze` -> `analyze`, `SaveModel` -> `save_model`, `IsAnalyzing` -> `is_analyzing`, `UpdateStructure` -> `update_structure`, `GetMainWindowHandle` -> `main_window_handle`, `GetShortJobInfo` -> `short_job_info`, `SetShortJobInfo` -> `set_short_job_info`, `AnalyzeModel` -> `analyze_model`, `SetSilentMode` -> `set_silent_mode`, `GetErrorMessage` -> `error_message`, `AnalyzeEx` -> `analyze_ex`, `IsPhysicalModel` -> `is_physical_model`, `GetFullJobInfo` -> `full_job_info`, `SetFullJobInfo` -> `set_full_job_info`, `GetAnalysisErrorMessages` -> `analysis_error_messages`, `GetAnalysisWarningMessages` -> `analysis_warning_messages`.
 
 ### `OSCommand` (`oscommand.py` -> `crates/staadium-core/src/command.rs`, 17 / 17 — Complete)
@@ -119,7 +119,10 @@ All ported Rust methods carry `#[doc(alias = "<OpenSTAADName>")]` so Rustdoc and
 
 - **Ported (38 / 38):** `GetSupportCount` -> `support_count`, `GetSupportNodes` -> `support_nodes`, `GetSupportType` -> `support_type`, `GetSupportInformation` -> `support_information`, `GetSupportInformationEx` -> `support_information_ex`, `GetSupportName` -> `support_name`, `GetSupportUniqueID` -> `support_unique_id`, `SetSupportUniqueID` -> `set_support_unique_id`, `CreateSupportFixed` -> `create_support_fixed`, `CreateSupportPinned` -> `create_support_pinned`, `CreateSupportFixedBut` -> `create_support_fixed_but`, `CreateInclinedSupport` -> `create_inclined_support`, `AssignSupportToNode` -> `assign_support_to_nodes`, `AssignSupportToEntityList` -> `assign_support_to_entity_list`, `RemoveSupportFromNode` -> `remove_support_from_nodes`, `DeleteSupport` -> `delete_support`, `CreateElasticMat` -> `create_elastic_mat`, `GetCountOfElasticMat` -> `elastic_mat_count`, `GetElasticMatDetail` -> `elastic_mat_detail`, `GetElasticMatAssignmentList` -> `elastic_mat_assigned_nodes`, `RemoveElasticMat` -> `remove_elastic_mat`, `RemoveElasticMatFromNode` -> `remove_elastic_mat_from_node`, `CreatePlateMat` -> `create_plate_mat`, `GetCountOfPlateMat` -> `plate_mat_count`, `GetPlateMatSupportId` -> `plate_mat_support_id`, `GetPlateMatDetail` -> `plate_mat_detail`, `GetPlateMatAssignmentList` -> `plate_mat_assigned_plates`, `RemovePlateMat` -> `remove_plate_mat`, `RemovePlateMatFromPlate` -> `remove_plate_mat_from_plate`, `CreateElasticFooting` -> `create_elastic_footing`, `GetCountOfElasticFooting` -> `elastic_footing_count`, `GetElasticFootingDetail` -> `elastic_footing_detail`, `GetElasticFootingAssignmentList` -> `elastic_footing_assigned_nodes`, `RemoveElasticFooting` -> `remove_elastic_footing`, `RemoveElasticFootingFromNode` -> `remove_elastic_footing_from_node`, `CreateCompressionOnlySpring` -> `create_compression_only_spring`, `CreateTensionOnlySpring` -> `create_tension_only_spring`, `SetSupportSpringBehavior` -> `set_support_spring_behavior`.
 
-### `OSTable` (`ostable.py`) & `OSView` (`osview.py`)
+### `OSTable` (`ostable.py` -> `crates/staadium-core/src/table.rs`, 24 / 24 — Complete)
 
-- `OSTable` (0 / 24): Not yet ported.
+- **Ported (24 / 24):** `CreateReport` -> `create_report`, `SaveReport` -> `save_report`, `SaveReportAll` -> `save_report_all`, `GetReportCount` -> `report_count`, `DeleteReport` -> `delete_report`, `AddTable` -> `add_table`, `RenameTable` -> `rename_table`, `DeleteTable` -> `delete_table`, `ResizeTable` -> `resize_table`, `SaveTable` -> `save_table`, `GetTableCount` -> `table_count`, `SetCellValue` -> `set_cell_value`, `GetCellValue` -> `cell_value`, `SetColumnHeader` -> `set_column_header`, `SetColumnUnitString` -> `set_column_unit_string`, `SetRowHeader` -> `set_row_header`, `SetCellTextColor` -> `set_cell_text_color`, `SetCellTextBold` -> `set_cell_text_bold`, `SetCellTextItalic` -> `set_cell_text_italic`, `SetCellTextUnderline` -> `set_cell_text_underline`, `SetCellTextHorzAlignment` -> `set_cell_text_horz_alignment`, `SetCellTextVertAlignment` -> `set_cell_text_vert_alignment`, `SetCellTextSize` -> `set_cell_text_size`, `SetCellTextSizeAll` -> `set_cell_text_size_all`.
+
+### `OSView` (`osview.py`)
+
 - `OSView` (0 / 68): Not yet ported.

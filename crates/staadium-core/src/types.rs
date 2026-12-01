@@ -5728,3 +5728,135 @@ pub struct MemberAttribute {
     /// Attribute string value.
     pub value: String,
 }
+
+/// Strongly typed report identifier in `OpenSTAAD` (`OSTable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct ReportId(pub i32);
+
+impl ReportId {
+    /// Returns the raw integer report number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for ReportId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<ReportId> for i32 {
+    fn from(value: ReportId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for ReportId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Strongly typed table identifier within an `OpenSTAAD` report (`OSTable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct TableId(pub i32);
+
+impl TableId {
+    /// Returns the raw integer table number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for TableId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<TableId> for i32 {
+    fn from(value: TableId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for TableId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// 8-bit RGB color for table cell text formatting (`Table::set_cell_text_color`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RgbColor {
+    /// Red channel (`0..=255`).
+    pub red: u8,
+    /// Green channel (`0..=255`).
+    pub green: u8,
+    /// Blue channel (`0..=255`).
+    pub blue: u8,
+}
+
+impl RgbColor {
+    /// Creates an 8-bit RGB color value.
+    #[must_use]
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
+}
+
+/// Horizontal text alignment for table cells (`Table::set_cell_text_horz_alignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TableHorizontalAlignment {
+    /// `0` — Left-aligned text.
+    Left,
+    /// `1` — Center-aligned text.
+    Center,
+    /// `2` — Right-aligned text.
+    Right,
+}
+
+impl TableHorizontalAlignment {
+    /// Converts to the `OpenSTAAD` integer alignment code (`0`, `1`, or `2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Left => 0,
+            Self::Center => 1,
+            Self::Right => 2,
+        }
+    }
+}
+
+/// Vertical text alignment for table cells (`Table::set_cell_text_vert_alignment`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum TableVerticalAlignment {
+    /// `0` — Top-aligned text.
+    Top,
+    /// `4` — Center-aligned text.
+    Center,
+    /// `8` — Bottom-aligned text.
+    Bottom,
+}
+
+impl TableVerticalAlignment {
+    /// Converts to the `OpenSTAAD` integer alignment code (`0`, `4`, or `8`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Top => 0,
+            Self::Center => 4,
+            Self::Bottom => 8,
+        }
+    }
+}
