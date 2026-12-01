@@ -241,3 +241,23 @@ Observed during live testing against `STAAD.Pro 25.00.00.539`:
    - `CreateCompressionOnlySpring`, `CreateTensionOnlySpring`, and `SetSupportSpringBehavior` are `STAAD.Pro 26` APIs (not present on `STAAD.Pro 25.00.00.539`, where `IDispatch::GetIDsOfNames` returns `DISP_E_UNKNOWNNAME` `0x80020006`).
    - All remaining 35 `OSSupport` methods were verified live against `STAAD.Pro 25.00.00.539`.
 
+---
+
+# Additional `osview.py` Bugs & Quirks Observed While Porting (`26.0.1.14`)
+
+1. **`GetBeamsInView` passes an `[in]` list and discards the filled array:**
+   `GetBeamsInView(nBeamList)` requires the caller to pass a list (`[1, 2, 4]`), passes it via `VT_BYREF | VT_ARRAY | VT_I4`, and returns `self._view.GetBeamsInView(nBeamList_vt)` (the integer count/status) instead of returning the filled array. Live verification against `STAAD.Pro 25.00.00.539` confirms COM fills a pre-sized `i32` `SAFEARRAY` of length `GetNoOfBeamsInView()`. Staadium exposes `View::beams_in_view(&self) -> Result<Vec<BeamId>>`, short-circuits `0` to `Ok(Vec::new())`, and returns the populated `Vec<BeamId>`.
+2. **`dFlag: bool` type-hint bugs in `SetNodeAnnotationMode` and `SetReactionAnnotationMode`:**
+   Both methods annotate `dFlag: bool` even though their COM arguments and docstrings take integer mode codes (`1..=4` for node displacements, `1..=7` for support reactions; `SetReactionAnnotationMode` also copy-pastes *"Sets the node displacement annotation mode"* in its docstring). Staadium models both with typed enums (`NodeAnnotationMode`, `ReactionAnnotationMode`).
+3. **`VARIANT_TRUE` (`-1`) rejection in `GetApplicationDesktopSize`, `SetWindowPosition`, and `SetStressType`:**
+   All three check `if not retVal: raise -1; elif retVal < 0: raise retVal`, which fails whenever COM returns `VT_I4(-1)` (`VARIANT_TRUE`), and `GetApplicationDesktopSize` / `CopyPicture` / `GetScaleValueByType` wrap 1-element `SAFEARRAY`s (`make_safe_array_int(1)` / `make_safe_array_long(0)` / `make_safe_array_double(0)`) for scalar `[out]` parameters. Staadium uses `InvokeArg::OutScalar` and `check_com_bool_return`.
+4. **Conflicting `InterfaceMode` tables and docstring/example mismatches:**
+   - `GetInterfaceMode` and `SetModeSectionPage` document `1 = Post-processing, 2 = Interactive design, 4 = Piping, 5 = BEAVA`, whereas `SetInterfaceMode` documents `1 = Physical modeling, 2 = Building planner, 3 = Piping, 5 = Post Processing`.
+   - `HideMembers` and `SelectByItemList` examples pass an extra leading count argument absent from the Python signatures (`HideMembers(2, [1, 2])`, `SelectByItemList(1, 2, [1, 2])`); `SetBeamAnnotationMode` annotates `RefreshFlag: bool` while documenting `int`; `SetDesignResults` documents parameter `ld` instead of `utilization`.
+5. **Hidden compound UI side effects (`RefreshView` / `ZoomExtentsMainView` / `ShowMembers`):**
+   36 `osview.py` methods implicitly append `RefreshView()` (and 33 append `ZoomExtentsMainView()`), and `ShowMembers` issues 7 COM calls (`ShowAllMembers`, `HideAllMembers`, `Geometry.ClearMemberSelection`, `ShowMembers`, `ShowIsometric`, `ZoomExtentsMainView`, `RefreshView`). Staadium maps each `View` method 1-to-1 to its underlying `OpenSTAAD` COM call so camera/zoom state is never mutated unexpectedly.
+6. **Live-verified `STAAD.Pro 25` `OSView` COM notes:**
+   - `SetStressType` is a `STAAD.Pro 26` API (not present on `STAAD.Pro 25.00.00.539`, where `IDispatch::GetIDsOfNames` returns `DISP_E_UNKNOWNNAME` `0x80020006`).
+   - All remaining 67 `OSView` methods were verified live against `STAAD.Pro 25.00.00.539`.
+
+

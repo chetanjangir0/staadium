@@ -5860,3 +5860,1069 @@ impl TableVerticalAlignment {
         }
     }
 }
+
+/// Strongly typed 1-based window identifier in `OpenSTAAD` (`OSView`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct WindowId(pub i32);
+
+impl WindowId {
+    /// Returns the raw 1-based integer window identifier.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<i32> for WindowId {
+    fn from(value: i32) -> Self {
+        Self(value)
+    }
+}
+
+impl From<WindowId> for i32 {
+    fn from(value: WindowId) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for WindowId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// 2D pixel dimensions returned by `View::application_desktop_size` and `View::copy_picture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PixelSize {
+    /// Horizontal dimension in pixels.
+    pub width: i32,
+    /// Vertical dimension in pixels.
+    pub height: i32,
+}
+
+impl PixelSize {
+    /// Creates a pixel dimension pair.
+    #[must_use]
+    pub const fn new(width: i32, height: i32) -> Self {
+        Self { width, height }
+    }
+}
+
+/// Outcome returned by `View::save_view` and `View::rename_view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewWriteOutcome {
+    /// `1` — View was saved or renamed successfully.
+    Applied,
+    /// `2` — Target view name already exists (and overwrite was disabled or name was in use).
+    AlreadyExists,
+}
+
+/// Outcome returned by `View::open_view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewOpenOutcome {
+    /// `1` — Saved view was opened successfully.
+    Opened,
+    /// `2` — Requested saved view name does not exist.
+    NotFound,
+}
+
+/// Label overlay category toggled by `View::set_label`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewLabel {
+    /// `0` — Node number label.
+    NodeNumber,
+    /// `1` — Member number label.
+    MemberNumber,
+    /// `2` — Member property reference label.
+    MemberPropertyRef,
+    /// `3` — Material property reference label.
+    MaterialPropertyRef,
+    /// `4` — Support label.
+    Support,
+    /// `5` — Member release label.
+    MemberRelease,
+    /// `6` — Member orientation label.
+    MemberOrientation,
+    /// `7` — Member section label.
+    MemberSection,
+    /// `8` — Load value label.
+    LoadValue,
+    /// `9` — Axes label.
+    Axes,
+    /// `10` — Node position label.
+    NodePosition,
+    /// `11` — Member specification label.
+    MemberSpecification,
+    /// `12` — Member ends.
+    MemberEnds,
+    /// `13` — Plate element number label.
+    PlateNumber,
+    /// `14` — Plate element orientation label.
+    PlateOrientation,
+    /// `15` — Solid element number label.
+    SolidNumber,
+    /// `16` — Dimension label.
+    Dimension,
+    /// `17` — Floor load label.
+    FloorLoad,
+    /// `18` — Floor load distribution diagram label.
+    FloorLoadDistribution,
+    /// `19` — Wind load label.
+    WindLoad,
+    /// `20` — Wind load influence area diagram label.
+    WindLoadInfluenceArea,
+    /// `21` — Diagram info.
+    DiagramInfo,
+    /// Any other raw label code.
+    Other(i32),
+}
+
+impl ViewLabel {
+    /// Converts to the `OpenSTAAD` integer label code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::NodeNumber => 0,
+            Self::MemberNumber => 1,
+            Self::MemberPropertyRef => 2,
+            Self::MaterialPropertyRef => 3,
+            Self::Support => 4,
+            Self::MemberRelease => 5,
+            Self::MemberOrientation => 6,
+            Self::MemberSection => 7,
+            Self::LoadValue => 8,
+            Self::Axes => 9,
+            Self::NodePosition => 10,
+            Self::MemberSpecification => 11,
+            Self::MemberEnds => 12,
+            Self::PlateNumber => 13,
+            Self::PlateOrientation => 14,
+            Self::SolidNumber => 15,
+            Self::Dimension => 16,
+            Self::FloorLoad => 17,
+            Self::FloorLoadDistribution => 18,
+            Self::WindLoad => 19,
+            Self::WindLoadInfluenceArea => 20,
+            Self::DiagramInfo => 21,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Cutting plane selection for `View::set_section_view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SectionPlane {
+    /// `0` — XY plane.
+    Xy,
+    /// `1` — YZ plane.
+    Yz,
+    /// `2` — XZ plane.
+    Xz,
+}
+
+impl SectionPlane {
+    /// Converts to the `OpenSTAAD` integer section-plane code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Xy => 0,
+            Self::Yz => 1,
+            Self::Xz => 2,
+        }
+    }
+}
+
+/// Diagram/rendering mode toggled by `View::set_diagram_mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DiagramMode {
+    /// `0` — Load diagram.
+    Load,
+    /// `1` — Displacement diagram.
+    Displacement,
+    /// `2` — Bending `MY` diagram.
+    BendingMy,
+    /// `3` — Bending `MZ` diagram.
+    BendingMz,
+    /// `4` — Shear `FY` diagram.
+    ShearFy,
+    /// `5` — Shear `FZ` diagram.
+    ShearFz,
+    /// `6` — Axial force diagram.
+    Axial,
+    /// `7` — Torsion diagram.
+    Torsion,
+    /// `8` — Structure display.
+    Structure,
+    /// `9` — Full section rendering.
+    FullSection,
+    /// `10` — Section outline rendering.
+    SectionOutline,
+    /// `11` — Stress diagram.
+    Stress,
+    /// `12` — Shrink display.
+    Shrink,
+    /// `13` — Perspective projection.
+    Perspective,
+    /// `14` — Hide structure.
+    HideStructure,
+    /// `15` — Fill plates and solids.
+    FillPlatesAndSolids,
+    /// `16` — Hide plates and solids.
+    HidePlatesAndSolids,
+    /// `17` — Hide piping.
+    HidePiping,
+    /// `18` — Sort geometry.
+    SortGeometry,
+    /// `19` — Sort nodes.
+    SortNodes,
+    /// `20` — Plate stress contour (requires `View::set_stress_type` first).
+    PlateStress,
+    /// `21` — Solid stress contour (requires `View::set_stress_type` first).
+    SolidStress,
+    /// `22` — Mode shape.
+    ModeShape,
+    /// `23` — Stress animation.
+    StressAnimation,
+    /// `24` — Plate reinforcement.
+    PlateReinforcement,
+    /// `25` — Deck influence diagram (`STAAD.beava`).
+    DeckInfluenceDiagram,
+    /// `26` — Deck carriageways (`STAAD.beava`).
+    DeckCarriageways,
+    /// `27` — Deck triangulation (`STAAD.beava`).
+    DeckTriangulation,
+    /// `28` — Deck loads (`STAAD.beava`).
+    DeckLoads,
+    /// `29` — Deck vehicles (`STAAD.beava`).
+    DeckVehicles,
+    /// Any other raw diagram mode code.
+    Other(i32),
+}
+
+impl DiagramMode {
+    /// Converts to the `OpenSTAAD` integer diagram mode code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Load => 0,
+            Self::Displacement => 1,
+            Self::BendingMy => 2,
+            Self::BendingMz => 3,
+            Self::ShearFy => 4,
+            Self::ShearFz => 5,
+            Self::Axial => 6,
+            Self::Torsion => 7,
+            Self::Structure => 8,
+            Self::FullSection => 9,
+            Self::SectionOutline => 10,
+            Self::Stress => 11,
+            Self::Shrink => 12,
+            Self::Perspective => 13,
+            Self::HideStructure => 14,
+            Self::FillPlatesAndSolids => 15,
+            Self::HidePlatesAndSolids => 16,
+            Self::HidePiping => 17,
+            Self::SortGeometry => 18,
+            Self::SortNodes => 19,
+            Self::PlateStress => 20,
+            Self::SolidStress => 21,
+            Self::ModeShape => 22,
+            Self::StressAnimation => 23,
+            Self::PlateReinforcement => 24,
+            Self::DeckInfluenceDiagram => 25,
+            Self::DeckCarriageways => 26,
+            Self::DeckTriangulation => 27,
+            Self::DeckLoads => 28,
+            Self::DeckVehicles => 29,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Plate contour stress type for `ViewStressContour::Plate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PlateViewStressType {
+    /// `1` — Max Absolute.
+    MaxAbsolute,
+    /// `2` — Top Max.
+    TopMax,
+    /// `3` — Top Min.
+    TopMin,
+    /// `4` — Top Max Shear.
+    TopMaxShear,
+    /// `5` — Bottom Max.
+    BottomMax,
+    /// `6` — Bottom Min.
+    BottomMin,
+    /// `7` — Bottom Max Shear.
+    BottomMaxShear,
+    /// `8` — Max Von Mises.
+    MaxVonMises,
+    /// `9` — Von Mises Top Max.
+    VonMisesTopMax,
+    /// `10` — Von Mises Bottom Max.
+    VonMisesBottomMax,
+    /// `11` — Max Tresca.
+    MaxTresca,
+    /// `12` — Top Tresca.
+    TopTresca,
+    /// `13` — Bottom Tresca.
+    BottomTresca,
+    /// `14` — `FX`.
+    Fx,
+    /// `15` — `FY`.
+    Fy,
+    /// `16` — `FXY`.
+    Fxy,
+    /// `17` — `MX`.
+    Mx,
+    /// `18` — `MY`.
+    My,
+    /// `19` — `MZ`.
+    Mz,
+    /// `20` — `QX`.
+    Qx,
+    /// `21` — `QY`.
+    Qy,
+    /// `22` — Global.
+    Global,
+    /// `23` — Global Membrane Stresses.
+    GlobalMembrane,
+    /// `24` — Global Shear Stresses.
+    GlobalShear,
+    /// `25` — Base Pressure.
+    BasePressure,
+    /// `26` — Combined X Top.
+    CombinedXTop,
+    /// `27` — Combined Y Top.
+    CombinedYTop,
+    /// `28` — Combined XY Top.
+    CombinedXyTop,
+    /// `29` — Combined X Bottom.
+    CombinedXBottom,
+    /// `30` — Combined Y Bottom.
+    CombinedYBottom,
+    /// `31` — Combined XY Bottom.
+    CombinedXyBottom,
+    /// Any other raw plate stress code.
+    Other(i32),
+}
+
+impl PlateViewStressType {
+    /// Converts to the `OpenSTAAD` integer plate stress type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::MaxAbsolute => 1,
+            Self::TopMax => 2,
+            Self::TopMin => 3,
+            Self::TopMaxShear => 4,
+            Self::BottomMax => 5,
+            Self::BottomMin => 6,
+            Self::BottomMaxShear => 7,
+            Self::MaxVonMises => 8,
+            Self::VonMisesTopMax => 9,
+            Self::VonMisesBottomMax => 10,
+            Self::MaxTresca => 11,
+            Self::TopTresca => 12,
+            Self::BottomTresca => 13,
+            Self::Fx => 14,
+            Self::Fy => 15,
+            Self::Fxy => 16,
+            Self::Mx => 17,
+            Self::My => 18,
+            Self::Mz => 19,
+            Self::Qx => 20,
+            Self::Qy => 21,
+            Self::Global => 22,
+            Self::GlobalMembrane => 23,
+            Self::GlobalShear => 24,
+            Self::BasePressure => 25,
+            Self::CombinedXTop => 26,
+            Self::CombinedYTop => 27,
+            Self::CombinedXyTop => 28,
+            Self::CombinedXBottom => 29,
+            Self::CombinedYBottom => 30,
+            Self::CombinedXyBottom => 31,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Solid contour stress type for `ViewStressContour::Solid`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SolidViewStressType {
+    /// `1` — `SXX`.
+    Sxx,
+    /// `2` — `SYY`.
+    Syy,
+    /// `3` — `SZZ`.
+    Szz,
+    /// `4` — `SXY`.
+    Sxy,
+    /// `5` — `SYZ`.
+    Syz,
+    /// `6` — `SXZ`.
+    Sxz,
+    /// `7` — `S11`.
+    S11,
+    /// `8` — `S22`.
+    S22,
+    /// `9` — `S33`.
+    S33,
+    /// `10` — Sigma Effective (Von Mises).
+    SigmaEffective,
+    /// Any other raw solid stress code.
+    Other(i32),
+}
+
+impl SolidViewStressType {
+    /// Converts to the `OpenSTAAD` integer solid stress type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Sxx => 1,
+            Self::Syy => 2,
+            Self::Szz => 3,
+            Self::Sxy => 4,
+            Self::Syz => 5,
+            Self::Sxz => 6,
+            Self::S11 => 7,
+            Self::S22 => 8,
+            Self::S33 => 9,
+            Self::SigmaEffective => 10,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Contour entity and stress component pair passed to `View::set_stress_type`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewStressContour {
+    /// `entityType = 20` — Plate stress contour.
+    Plate(PlateViewStressType),
+    /// `entityType = 21` — Solid stress contour.
+    Solid(SolidViewStressType),
+}
+
+impl ViewStressContour {
+    /// Returns the `(entity_type, stress_type)` pair expected by `OpenSTAAD::SetStressType`.
+    #[must_use]
+    pub const fn as_codes(self) -> (i32, i32) {
+        match self {
+            Self::Plate(kind) => (20, kind.as_code()),
+            Self::Solid(kind) => (21, kind.as_code()),
+        }
+    }
+}
+
+/// Node displacement annotation mode for `View::set_node_annotation_mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum NodeAnnotationMode {
+    /// `1` — X displacement.
+    XDisplacement,
+    /// `2` — Y displacement.
+    YDisplacement,
+    /// `3` — Z displacement.
+    ZDisplacement,
+    /// `4` — Resultant displacement.
+    ResultantDisplacement,
+    /// Any other raw annotation mode code (e.g. `0` to turn off).
+    Other(i32),
+}
+
+impl NodeAnnotationMode {
+    /// Converts to the `OpenSTAAD` integer annotation mode code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::XDisplacement => 1,
+            Self::YDisplacement => 2,
+            Self::ZDisplacement => 3,
+            Self::ResultantDisplacement => 4,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Support reaction annotation mode for `View::set_reaction_annotation_mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ReactionAnnotationMode {
+    /// `1` — X reaction.
+    XReaction,
+    /// `2` — Y reaction.
+    YReaction,
+    /// `3` — Z reaction.
+    ZReaction,
+    /// `4` — X rotation.
+    XRotation,
+    /// `5` — Y rotation.
+    YRotation,
+    /// `6` — Z rotation.
+    ZRotation,
+    /// `7` — Reaction value only.
+    ReactionValueOnly,
+    /// Any other raw reaction annotation mode code.
+    Other(i32),
+}
+
+impl ReactionAnnotationMode {
+    /// Converts to the `OpenSTAAD` integer reaction annotation code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::XReaction => 1,
+            Self::YReaction => 2,
+            Self::ZReaction => 3,
+            Self::XRotation => 4,
+            Self::YRotation => 5,
+            Self::ZRotation => 6,
+            Self::ReactionValueOnly => 7,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// `STAAD.Pro` visual interface mode used by `View::interface_mode`,
+/// `View::set_interface_mode`, and `View::set_mode_section_page`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum InterfaceMode {
+    /// `0` — Pre-processor / Analytical modeling mode.
+    PreProcessor,
+    /// `1` — Post-processing mode (`GetInterfaceMode` / `SetModeSectionPage`) or Physical
+    /// modeling mode (`SetInterfaceMode`).
+    PostProcessing,
+    /// `2` — Interactive design (`GetInterfaceMode` / `SetModeSectionPage`) or Building
+    /// planner (`SetInterfaceMode`).
+    InteractiveDesign,
+    /// `3` — Piping mode (`SetInterfaceMode`).
+    PipingSet,
+    /// `4` — Piping mode (`GetInterfaceMode` / `SetModeSectionPage`).
+    Piping,
+    /// `5` — BEAVA (`GetInterfaceMode` / `SetModeSectionPage`) or Post-processing (`SetInterfaceMode`).
+    Beava,
+    /// `6` — Foundation design mode.
+    FoundationDesign,
+    /// `7` — Connection design mode.
+    ConnectionDesign,
+    /// `9` — Advanced concrete design mode.
+    AdvancedConcreteDesign,
+    /// `10` — Advanced slab design mode.
+    AdvancedSlabDesign,
+    /// `11` — Earthquake mode.
+    Earthquake,
+    /// `12` — Steel `AutoDrafter` mode.
+    SteelAutoDrafter,
+    /// `13` — Chinese steel design mode.
+    ChineseSteelDesign,
+    /// Any other raw interface mode code.
+    Other(i32),
+}
+
+impl InterfaceMode {
+    /// Converts to the raw `OpenSTAAD` integer mode code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::PreProcessor => 0,
+            Self::PostProcessing => 1,
+            Self::InteractiveDesign => 2,
+            Self::PipingSet => 3,
+            Self::Piping => 4,
+            Self::Beava => 5,
+            Self::FoundationDesign => 6,
+            Self::ConnectionDesign => 7,
+            Self::AdvancedConcreteDesign => 9,
+            Self::AdvancedSlabDesign => 10,
+            Self::Earthquake => 11,
+            Self::SteelAutoDrafter => 12,
+            Self::ChineseSteelDesign => 13,
+            Self::Other(code) => code,
+        }
+    }
+
+    /// Decodes a raw integer code returned by `OpenSTAAD::GetInterfaceMode`.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::PreProcessor,
+            1 => Self::PostProcessing,
+            2 => Self::InteractiveDesign,
+            3 => Self::PipingSet,
+            4 => Self::Piping,
+            5 => Self::Beava,
+            6 => Self::FoundationDesign,
+            7 => Self::ConnectionDesign,
+            9 => Self::AdvancedConcreteDesign,
+            10 => Self::AdvancedSlabDesign,
+            11 => Self::Earthquake,
+            12 => Self::SteelAutoDrafter,
+            13 => Self::ChineseSteelDesign,
+            other => Self::Other(other),
+        }
+    }
+}
+
+/// Main workflow section tab for `View::set_mode_section_page`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewSectionPage {
+    /// `1` — Setup page.
+    Setup,
+    /// `2` — Geometry page.
+    Geometry,
+    /// `3` — General page.
+    General,
+    /// `5` — Node Results page.
+    NodeResults,
+    /// `6` — Beam Results page.
+    BeamResults,
+    /// `7` — Plate Results page.
+    PlateResults,
+    /// `8` — Solid Results page.
+    SolidResults,
+    /// Any other raw section code.
+    Other(i32),
+}
+
+impl ViewSectionPage {
+    /// Converts to the `OpenSTAAD` integer section code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Setup => 1,
+            Self::Geometry => 2,
+            Self::General => 3,
+            Self::NodeResults => 5,
+            Self::BeamResults => 6,
+            Self::PlateResults => 7,
+            Self::SolidResults => 8,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Sub-page tab within a section for `View::set_mode_section_page`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewSubPage {
+    /// `0` — Job Info page.
+    JobInfo,
+    /// `1` — Beam page.
+    Beam,
+    /// `4` — Plate page.
+    Plate,
+    /// `5` — Solid page.
+    Solid,
+    /// `6` — Property page.
+    Property,
+    /// `7` — Constant page.
+    Constant,
+    /// `8` — Material page.
+    Material,
+    /// `9` — Support page.
+    Support,
+    /// `10` — Member Specifications page.
+    MemberSpecifications,
+    /// `11` — Load page.
+    Load,
+    /// `17` — Reaction page.
+    Reaction,
+    /// `18` — Displacement page.
+    Displacement,
+    /// `19` — Failure page.
+    Failure,
+    /// `20` — Forces page.
+    Forces,
+    /// `21` — Beam Stress page.
+    BeamStress,
+    /// `22` — Plate Stress page.
+    PlateStress,
+    /// `23` — Solid Stress page.
+    SolidStress,
+    /// Any other raw sub-page code.
+    Other(i32),
+}
+
+impl ViewSubPage {
+    /// Converts to the `OpenSTAAD` integer sub-page code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::JobInfo => 0,
+            Self::Beam => 1,
+            Self::Plate => 4,
+            Self::Solid => 5,
+            Self::Property => 6,
+            Self::Constant => 7,
+            Self::Material => 8,
+            Self::Support => 9,
+            Self::MemberSpecifications => 10,
+            Self::Load => 11,
+            Self::Reaction => 17,
+            Self::Displacement => 18,
+            Self::Failure => 19,
+            Self::Forces => 20,
+            Self::BeamStress => 21,
+            Self::PlateStress => 22,
+            Self::SolidStress => 23,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Beam diagram annotation category for `View::set_beam_annotation_mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum BeamAnnotationType {
+    /// `0` — Axial diagram.
+    Axial,
+    /// `1` — Torsion diagram.
+    Torsion,
+    /// `2` — Moment diagram.
+    Moment,
+    /// `3` — Shear diagram.
+    Shear,
+    /// `4` — Stress diagram.
+    Stress,
+    /// `5` — Displacement diagram.
+    Displacement,
+    /// Any other raw beam annotation type code.
+    Other(i32),
+}
+
+impl BeamAnnotationType {
+    /// Converts to the `OpenSTAAD` integer annotation type code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Axial => 0,
+            Self::Torsion => 1,
+            Self::Moment => 2,
+            Self::Shear => 3,
+            Self::Stress => 4,
+            Self::Displacement => 5,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Value placement filter for `View::set_beam_annotation_mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum BeamAnnotationValue {
+    /// `1` — End values.
+    EndValues,
+    /// `2` — Max absolute values.
+    MaxAbsolute,
+    /// `3` — Mid-span values.
+    MidSpan,
+    /// Any other raw annotation flag code.
+    Other(i32),
+}
+
+impl BeamAnnotationValue {
+    /// Converts to the `OpenSTAAD` integer annotation flag code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::EndValues => 1,
+            Self::MaxAbsolute => 2,
+            Self::MidSpan => 3,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Active view unit category passed to `View::set_units`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewUnitKind {
+    /// `-1` — No unit.
+    NoUnit,
+    /// `0` — Dimension.
+    Dimension,
+    /// `1` — Displacement.
+    Displacement,
+    /// `2` — Section dimension.
+    SectionDimension,
+    /// `3` — Section area.
+    SectionArea,
+    /// `4` — Inertia.
+    Inertia,
+    /// `5` — Force.
+    Force,
+    /// `6` — Moment.
+    Moment,
+    /// `7` — Distributed force.
+    DistributedForce,
+    /// `8` — Distributed moment.
+    DistributedMoment,
+    /// `9` — Density.
+    Density,
+    /// `10` — Acceleration.
+    Acceleration,
+    /// `11` — Spring.
+    Spring,
+    /// `12` — Rotational spring.
+    RotSpring,
+    /// `13` — Material modulus.
+    MaterialModulus,
+    /// `14` — Stress.
+    Stress,
+    /// `15` — Thermal expansion coefficient (`Alpha`).
+    Alpha,
+    /// `16` — Temperature.
+    Temperature,
+    /// `17` — Mass.
+    Mass,
+    /// `18` — Section modulus.
+    SectionModulus,
+    /// `19` — Rotational displacement.
+    RotationalDisplacement,
+    /// `20` — Subgrade modulus.
+    SubgradeModulus,
+    /// Any other raw view unit category code.
+    Other(i32),
+}
+
+impl ViewUnitKind {
+    /// Converts to the `OpenSTAAD` integer unit category code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::NoUnit => -1,
+            Self::Dimension => 0,
+            Self::Displacement => 1,
+            Self::SectionDimension => 2,
+            Self::SectionArea => 3,
+            Self::Inertia => 4,
+            Self::Force => 5,
+            Self::Moment => 6,
+            Self::DistributedForce => 7,
+            Self::DistributedMoment => 8,
+            Self::Density => 9,
+            Self::Acceleration => 10,
+            Self::Spring => 11,
+            Self::RotSpring => 12,
+            Self::MaterialModulus => 13,
+            Self::Stress => 14,
+            Self::Alpha => 15,
+            Self::Temperature => 16,
+            Self::Mass => 17,
+            Self::SectionModulus => 18,
+            Self::RotationalDisplacement => 19,
+            Self::SubgradeModulus => 20,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Missing attribute filter for `View::select_by_missing_attribute`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MissingAttribute {
+    /// `1` — Missing section property.
+    Property,
+    /// `2` — Missing modulus of elasticity.
+    ElasticityModulus,
+    /// `3` — Missing material density.
+    Density,
+    /// `4` — Missing thermal expansion coefficient (`Alpha`).
+    Alpha,
+    /// `5` — Missing Poisson ratio.
+    PoissonRatio,
+    /// Any other raw missing-attribute code.
+    Other(i32),
+}
+
+impl MissingAttribute {
+    /// Converts to the `OpenSTAAD` integer attribute filter code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Property => 1,
+            Self::ElasticityModulus => 2,
+            Self::Density => 3,
+            Self::Alpha => 4,
+            Self::PoissonRatio => 5,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Connected entity category used by `View::select_entities_connected_to_*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ConnectedEntityKind {
+    /// `0` — Any connected geometry.
+    Geometry,
+    /// `1` — Beam/member.
+    Beam,
+    /// `2` — Plate element.
+    Plate,
+    /// `3` — Solid element.
+    Solid,
+    /// Any other raw connected-entity code.
+    Other(i32),
+}
+
+impl ConnectedEntityKind {
+    /// Converts to the `OpenSTAAD` integer connected-entity code.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Geometry => 0,
+            Self::Beam => 1,
+            Self::Plate => 2,
+            Self::Solid => 3,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Target window option for `View::create_new_view_for_selections_ex`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SelectionViewTarget {
+    /// `0` — Create a new view window.
+    NewWindow,
+    /// `1` — Display the selection view in the active window.
+    ActiveWindow,
+}
+
+impl SelectionViewTarget {
+    /// Converts to the `OpenSTAAD` integer window option code (`0` or `1`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::NewWindow => 0,
+            Self::ActiveWindow => 1,
+        }
+    }
+}
+
+/// Image file format for `View::export_view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ViewExportFormat {
+    /// `0` — Windows Bitmap (`.bmp`).
+    Bmp,
+    /// `1` — JPEG (`.jpg`).
+    Jpg,
+    /// `2` — Truevision TGA (`.tga`).
+    Tga,
+    /// `3` — TIFF (`.tif`).
+    Tif,
+}
+
+impl ViewExportFormat {
+    /// Converts to the `OpenSTAAD` integer image format code (`0..=3`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::Bmp => 0,
+            Self::Jpg => 1,
+            Self::Tga => 2,
+            Self::Tif => 3,
+        }
+    }
+}
+
+/// Diagram scale item index for `View::scale_value_by_type` and `View::set_scale_value_by_type`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ScaleType {
+    /// `0` — Point force load scale.
+    PointForce,
+    /// `1` — Distributed force load scale.
+    DistributedForce,
+    /// `2` — Point moment load scale.
+    PointMoment,
+    /// `3` — Distributed moment load scale.
+    DistributedMoment,
+    /// `4` — Pressure load scale.
+    Pressure,
+    /// `5` — Bending `Y` result scale.
+    BendingY,
+    /// `6` — Bending `Z` result scale.
+    BendingZ,
+    /// `7` — Shear `Y` result scale.
+    ShearY,
+    /// `8` — Shear `Z` result scale.
+    ShearZ,
+    /// `9` — Axial result scale.
+    Axial,
+    /// `10` — Torsion result scale.
+    Torsion,
+    /// `11` — Displacement result scale.
+    Displacement,
+    /// `12` — Beam stress result scale.
+    BeamStress,
+    /// `13` — Mode shape result scale.
+    ModeShape,
+    /// Any other raw scale index.
+    Other(i32),
+}
+
+impl ScaleType {
+    /// Converts to the `OpenSTAAD` integer scale index.
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::PointForce => 0,
+            Self::DistributedForce => 1,
+            Self::PointMoment => 2,
+            Self::DistributedMoment => 3,
+            Self::Pressure => 4,
+            Self::BendingY => 5,
+            Self::BendingZ => 6,
+            Self::ShearY => 7,
+            Self::ShearZ => 8,
+            Self::Axial => 9,
+            Self::Torsion => 10,
+            Self::Displacement => 11,
+            Self::BeamStress => 12,
+            Self::ModeShape => 13,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// Steel design utilization display mode for `View::set_design_results`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DesignResultDisplay {
+    /// `0` — None (hide design results).
+    None,
+    /// `1` — Actual utilization ratio.
+    ActualRatio,
+    /// `2` — Normalized utilization ratio.
+    NormalizedRatio,
+}
+
+impl DesignResultDisplay {
+    /// Converts to the `OpenSTAAD` integer utilization display code (`0..=2`).
+    #[must_use]
+    pub const fn as_code(self) -> i32 {
+        match self {
+            Self::None => 0,
+            Self::ActualRatio => 1,
+            Self::NormalizedRatio => 2,
+        }
+    }
+}

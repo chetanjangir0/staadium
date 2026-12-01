@@ -18,6 +18,7 @@ use crate::types::{
     AnalysisStatus, AnalysisStatusReport, AppVersion, BaseUnit, ForceUnit, FullJobInfo, LengthUnit,
     ShortJobInfo,
 };
+use crate::view::View;
 
 /// Synchronous, thread-pinned (`!Send` / `!Sync`) handle to an `OpenSTAAD` session.
 #[derive(Debug)]
@@ -136,6 +137,13 @@ impl Staadium {
     pub fn table(&self) -> Result<Table> {
         let obj = self.root.get_property("Table")?.into_object("Table")?;
         Ok(Table::new(obj))
+    }
+
+    /// Returns the `OpenSTAAD` `View` sub-object wrapper (`staad.View`).
+    #[doc(alias = "View")]
+    pub fn view(&self) -> Result<View> {
+        let obj = self.root.get_property("View")?.into_object("View")?;
+        Ok(View::new(obj))
     }
 
     /// Returns the active input force unit for the open model.
