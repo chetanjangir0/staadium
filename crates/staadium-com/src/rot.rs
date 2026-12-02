@@ -1,17 +1,93 @@
 //! Running Object Table (ROT) and file-moniker connection to `STAAD.Pro`.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use staadium_core::{ComObject, ComTransport, ComValue, Error, InvokeArg, Result};
 use windows::Win32::Foundation::MK_E_UNAVAILABLE;
 use windows::Win32::System::Com::{
-    CLSCTX, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CLSIDFromProgID, CoCreateInstance, IDispatch,
+    CLSCTX, CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CLSIDFromProgID, CoCreateInstance,
+    CoTaskMemFree, CreateBindCtx, GetRunningObjectTable, IBindCtx, IDispatch, IMoniker,
+    IRunningObjectTable,
 };
 use windows::Win32::System::Ole::GetActiveObject;
-use windows::core::{HSTRING, Interface, PCWSTR, w};
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::apartment::StaApartment;
 use crate::dispatch::WindowsComObject;
+
+struct OwnedCoTaskPwstr(PWSTR);
+
+impl Drop for OwnedCoTaskPwstr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by COM task allocator (`IMoniker::GetDisplayName`).
+            unsafe {
+                CoTaskMemFree(Some(self.0.0.cast()));
+            }
+        }
+    }
+}
+
+fn open_rot_and_bind_ctx() -> Result<(IRunningObjectTable, IBindCtx)> {
+    // SAFETY: `GetRunningObjectTable` takes reserved 0 and returns the thread-accessible ROT.
+    let rot = unsafe { GetRunningObjectTable(0) }.map_err(|err| Error::Com {
+        operation: "GetRunningObjectTable",
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+    // SAFETY: `CreateBindCtx` takes reserved 0 and allocates a valid bind context.
+    let bind_ctx = unsafe { CreateBindCtx(0) }.map_err(|err| Error::Com {
+        operation: "CreateBindCtx",
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+    Ok((rot, bind_ctx))
+}
+
+fn std_monikers(rot: &IRunningObjectTable, bind_ctx: &IBindCtx) -> Result<Vec<(String, IMoniker)>> {
+    // SAFETY: `rot` is a valid `IRunningObjectTable` in the current apartment.
+    let enumerator = unsafe { rot.EnumRunning() }.map_err(|err| Error::Com {
+        operation: "IRunningObjectTable::EnumRunning",
+        hresult: err.code().0,
+        message: err.message(),
+    })?;
+
+    let mut found = Vec::new();
+    loop {
+        let mut slots: [Option<IMoniker>; 1] = [None];
+        let mut fetched = 0_u32;
+        // SAFETY: `slots` has capacity 1 and `fetched` is a valid stack `u32`.
+        let hr = unsafe { enumerator.Next(&mut slots, Some(&raw mut fetched)) };
+        if hr.is_err() || fetched == 0 {
+            break;
+        }
+        let Some(moniker) = slots[0].take() else {
+            break;
+        };
+        // SAFETY: `moniker` and `bind_ctx` are valid COM interfaces in this STA apartment.
+        let Ok(raw_name) = (unsafe { moniker.GetDisplayName(bind_ctx, None) }) else {
+            continue;
+        };
+        let guard = OwnedCoTaskPwstr(raw_name);
+        if guard.0.is_null() {
+            continue;
+        }
+        // SAFETY: `guard.0` is a non-null, null-terminated UTF-16 string returned by `GetDisplayName`.
+        let Ok(name) = (unsafe { guard.0.to_string() }) else {
+            continue;
+        };
+        let trimmed = name.trim();
+        if trimmed.to_ascii_lowercase().ends_with(".std") {
+            found.push((trimmed.to_string(), moniker));
+        }
+    }
+    Ok(found)
+}
+
+fn normalize_std_key(path: &str) -> String {
+    path.trim().replace('/', "\\").to_ascii_lowercase()
+}
 
 /// Instantiates a COM object implementing `IDispatch` in an existing STA `apartment`.
 pub(crate) fn create_com_object_in_apartment(
@@ -99,5 +175,45 @@ impl ComTransport for WindowsComTransport {
             &apartment,
             CLSCTX(CLSCTX_INPROC_SERVER.0 | CLSCTX_LOCAL_SERVER.0),
         )
+    }
+
+    fn running_models(&self) -> Result<Vec<String>> {
+        let _apartment = StaApartment::init()?;
+        let (rot, bind_ctx) = open_rot_and_bind_ctx()?;
+        let mut entries = std_monikers(&rot, &bind_ctx)?;
+        entries.sort_by_key(|(name, _)| name.to_ascii_lowercase());
+        let mut seen = BTreeSet::new();
+        let mut models = Vec::new();
+        for (name, _) in entries {
+            let key = normalize_std_key(&name);
+            if seen.insert(key) {
+                models.push(name);
+            }
+        }
+        Ok(models)
+    }
+
+    fn connect_model(&self, windows_path: &str) -> Result<Rc<dyn ComObject>> {
+        let apartment = Rc::new(StaApartment::init()?);
+        let (rot, bind_ctx) = open_rot_and_bind_ctx()?;
+        let wanted = normalize_std_key(windows_path);
+        for (name, moniker) in std_monikers(&rot, &bind_ctx)? {
+            if normalize_std_key(&name) != wanted {
+                continue;
+            }
+            // SAFETY: `rot` and `moniker` are valid COM interfaces in this STA apartment.
+            let unknown = unsafe { rot.GetObject(&moniker) }.map_err(|err| Error::Com {
+                operation: "IRunningObjectTable::GetObject",
+                hresult: err.code().0,
+                message: err.message(),
+            })?;
+            let dispatch: IDispatch = unknown.cast().map_err(|err| Error::Com {
+                operation: "IUnknown::cast::<IDispatch>",
+                hresult: err.code().0,
+                message: err.message(),
+            })?;
+            return Ok(WindowsComObject::new(dispatch, apartment));
+        }
+        Err(Error::StaadNotRunning)
     }
 }

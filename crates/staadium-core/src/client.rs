@@ -62,6 +62,26 @@ impl Staadium {
         })
     }
 
+    /// Enumerates open `.std` model paths registered in the Running Object Table via `transport`.
+    pub fn running_models_with(transport: &dyn ComTransport) -> Result<Vec<String>> {
+        transport.running_models()
+    }
+
+    /// Connects to a specific already-open `.std` model in the Running Object Table via `transport`.
+    pub fn connect_model_with(transport: &dyn ComTransport, windows_path: &str) -> Result<Self> {
+        if windows_path.trim().is_empty() {
+            return Err(Error::InvalidArgument {
+                parameter: "windows_path",
+                reason: "model file path must not be empty".to_string(),
+            });
+        }
+        let root = transport.connect_model(windows_path)?;
+        Ok(Self {
+            root,
+            _not_send_sync: PhantomData,
+        })
+    }
+
     /// Wraps an already-acquired root [`ComObject`].
     #[must_use]
     pub fn from_root_object(root: Rc<dyn ComObject>) -> Self {
@@ -1040,6 +1060,47 @@ mod tests {
             staad.analysis_error_messages(Some(r"C:\Models\frame.std"))?,
             vec!["E1".to_string()]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn enumerates_and_binds_rot_running_models() -> Result<()> {
+        let root_a = MockObject::new("ModelA");
+        root_a.push_response(
+            "GetSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String(r"C:\Jobs\Alpha.std".to_string())],
+            }),
+        )?;
+        let root_b = MockObject::new("ModelB");
+        root_b.push_response(
+            "GetSTAADFile",
+            Ok(InvokeResult {
+                return_value: ComValue::Empty,
+                out_values: vec![ComValue::String(r"C:\Jobs\Beta.std".to_string())],
+            }),
+        )?;
+
+        let transport = MockTransport::with_root(Rc::clone(&root_a));
+        transport.register_running_model(r"C:\Jobs\Beta.std", root_b)?;
+        transport.register_running_model(r"C:\Jobs\Alpha.std", root_a)?;
+
+        let listed = Staadium::running_models_with(&transport)?;
+        assert_eq!(
+            listed,
+            vec![
+                r"C:\Jobs\Alpha.std".to_string(),
+                r"C:\Jobs\Beta.std".to_string()
+            ]
+        );
+
+        let bound = Staadium::connect_model_with(&transport, "c:/jobs/beta.std")?;
+        assert_eq!(bound.staad_file(true)?, r"C:\Jobs\Beta.std");
+        assert!(matches!(
+            Staadium::connect_model_with(&transport, r"C:\Jobs\Missing.std"),
+            Err(Error::StaadNotRunning)
+        ));
         Ok(())
     }
 }

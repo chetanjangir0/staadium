@@ -357,4 +357,15 @@ pub trait ComTransport: fmt::Debug {
         let _ = prog_id;
         Err(Error::UnsupportedPlatform)
     }
+
+    /// Enumerates open `.std` model paths registered in the Running Object Table (ROT).
+    fn running_models(&self) -> Result<Vec<String>> {
+        Err(Error::UnsupportedPlatform)
+    }
+
+    /// Connects to a specific already-open `.std` model registered in the Running Object Table.
+    fn connect_model(&self, windows_path: &str) -> Result<Rc<dyn ComObject>> {
+        let _ = windows_path;
+        Err(Error::UnsupportedPlatform)
+    }
 }

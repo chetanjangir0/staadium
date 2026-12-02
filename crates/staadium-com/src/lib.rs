@@ -54,3 +54,28 @@ pub fn launch_new() -> Result<Staadium> {
         Err(Error::UnsupportedPlatform)
     }
 }
+
+/// Enumerates open `.std` model paths registered in the Windows Running Object Table (ROT).
+pub fn running_models() -> Result<Vec<String>> {
+    #[cfg(windows)]
+    {
+        Staadium::running_models_with(&WindowsComTransport)
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Error::UnsupportedPlatform)
+    }
+}
+
+/// Connects to a specific already-open `.std` model registered in the Windows ROT.
+pub fn connect_model(windows_path: &str) -> Result<Staadium> {
+    #[cfg(windows)]
+    {
+        Staadium::connect_model_with(&WindowsComTransport, windows_path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = windows_path;
+        Err(Error::UnsupportedPlatform)
+    }
+}

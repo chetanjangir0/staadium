@@ -232,6 +232,7 @@ pub struct MockTransport {
     root: Result<Rc<MockObject>>,
     opened_files: RefCell<Vec<String>>,
     creatable_objects: RefCell<BTreeMap<String, Result<Rc<MockObject>>>>,
+    running_models: RefCell<BTreeMap<String, Rc<MockObject>>>,
 }
 
 impl MockTransport {
@@ -242,6 +243,7 @@ impl MockTransport {
             root: Ok(root),
             opened_files: RefCell::new(Vec::new()),
             creatable_objects: RefCell::new(BTreeMap::new()),
+            running_models: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -252,7 +254,27 @@ impl MockTransport {
             root: Err(err),
             opened_files: RefCell::new(Vec::new()),
             creatable_objects: RefCell::new(BTreeMap::new()),
+            running_models: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// Registers an open `.std` model entry returned by [`ComTransport::running_models`] and
+    /// bound by [`ComTransport::connect_model`].
+    pub fn register_running_model(
+        &self,
+        windows_path: impl Into<String>,
+        root: Rc<MockObject>,
+    ) -> Result<()> {
+        let mut guard = self
+            .running_models
+            .try_borrow_mut()
+            .map_err(|_| Error::Com {
+                operation: "MockTransport::register_running_model",
+                hresult: -1,
+                message: "mock state already borrowed".to_string(),
+            })?;
+        guard.insert(windows_path.into(), root);
+        Ok(())
     }
 
     /// Registers a mock object for [`ComTransport::create_object`].
@@ -324,4 +346,34 @@ impl ComTransport for MockTransport {
             }),
         }
     }
+
+    fn running_models(&self) -> Result<Vec<String>> {
+        let guard = self.running_models.try_borrow().map_err(|_| Error::Com {
+            operation: "MockTransport::running_models",
+            hresult: -1,
+            message: "mock state already borrowed".to_string(),
+        })?;
+        let mut paths: Vec<String> = guard.keys().cloned().collect();
+        paths.sort_by_key(|p| p.to_ascii_lowercase());
+        Ok(paths)
+    }
+
+    fn connect_model(&self, windows_path: &str) -> Result<Rc<dyn ComObject>> {
+        let guard = self.running_models.try_borrow().map_err(|_| Error::Com {
+            operation: "MockTransport::connect_model",
+            hresult: -1,
+            message: "mock state already borrowed".to_string(),
+        })?;
+        let target = normalize_mock_path(windows_path);
+        for (path, obj) in &*guard {
+            if normalize_mock_path(path) == target {
+                return Ok(Rc::clone(obj) as Rc<dyn ComObject>);
+            }
+        }
+        Err(Error::StaadNotRunning)
+    }
+}
+
+fn normalize_mock_path(path: &str) -> String {
+    path.trim().replace('/', "\\").to_ascii_lowercase()
 }
