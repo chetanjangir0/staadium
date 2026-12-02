@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "staadium"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "staadium-com",
  "staadium-core",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "staadium-com"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "staadium-core",
  "windows",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "staadium-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "thiserror",
